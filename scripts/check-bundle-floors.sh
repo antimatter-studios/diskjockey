@@ -39,10 +39,27 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # oversize-slice fix) that shipped between the version these bundles had
 # been stuck on and this one.
 #
+# rust-fs-core 0.3.17 (#587). Not a fix: a floor recording that every bundle
+# and the agent's image reader now resolve ONE core. The bundles had drifted
+# to two -- six on 0.3.11, XFS on 0.3.13, the agent on 0.3.14 -- so the app
+# carried three cores, three stds and three copies of every image reader.
+# 0.3.12 to 0.3.17 are CLI and transfer work, none of it on the read path the
+# FSKit extensions use, so nothing here depends on them; what the floor buys
+# is that `cargo update` in one bundle cannot quietly walk back off the
+# alignment. The erofs bundle is the exception and is why this is a floor and
+# not a requirement: rust-fs-erofs 0.5.0 and later need core ^0.4.3, the image
+# crates still need ^0.3.8, and one staticlib cannot hold both -- two cores
+# link twice and ld64 refuses the duplicate `fs_core_device_close`. So erofs
+# stays at the last core-0.3 release, 0.4.1, until the four image crates
+# publish their 0.5-based releases (diskjockey#600).
+#
 # THE IMAGE CRATES (#277). Every bundle links all four, and the EXT4 and
 # NTFS extensions open .qcow2/.vhd/.vhdx/.vmdk images through them. They sat
 # one and two breaking releases behind with nothing to notice, which is the
-# shape #90 was, so they have floors too:
+# shape #90 was, so they have floors too. Their 0.6.1 / 0.5.1 releases carry
+# no library change over the 0.6.0 / 0.5.0 floors below -- CI, docs and the
+# release tooling only -- so the floors are unchanged and the manifests name
+# the newer versions anyway:
 #   am-img-vmdk 0.4.0  concurrent writes lost data while reporting success; a
 #                      zeroed grain read as the descriptor; the grain-table
 #                      cache was keyed by slot, not table.
@@ -57,7 +74,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # and the first rust-* release of each carries every fix named here. So the
 # floors below are those first releases, under the new names.
 FLOORS=(
-    "rust-fs-core 0.3.0"
+    "rust-fs-core 0.3.17"
     "rust-img-qcow2 0.6.0"
     "rust-img-vhd 0.6.0"
     "rust-img-vhdx 0.6.0"
@@ -185,7 +202,53 @@ if [ "$found_any" -eq 0 ]; then
     exit 1
 fi
 
+# THE CLI PIN IS THE RELEASE THE BUNDLE LINKS. scripts/install-cli-capabilities.sh
+# downloads whatever tag SIBLING_PINS.txt names and cli-capability-matrix.sh
+# runs it, recording what the driver can do. A tag ahead of the bundle credits
+# the app with capabilities its linked library does not have; one behind hides
+# capabilities it does. Both are silent -- the matrix passes either way -- so
+# the two are compared here, by name.
+#
+# Only for the crates that have a CLI release, which is every filesystem
+# driver and no image crate.
+cli_pins=0
+for bundle in "$root"/rust-bundles/dj-*-bundle; do
+    lockfile="$bundle/Cargo.lock"
+    [ -f "$lockfile" ] || continue
+    name=$(basename "$bundle")
+    # dj-<fs>-bundle -> rust-fs-<fs>
+    fs=${name#dj-}; fs=${fs%-bundle}
+    crate="rust-fs-$fs"
+    case "$crate" in
+        rust-fs-agent | rust-fs-image-reader) continue ;;
+    esac
+    [ -f "$root/SIBLING_PINS.txt" ] || continue
+    pin=$(awk -v want="$crate" '$1 == want { print $2 }' "$root/SIBLING_PINS.txt")
+    [ -n "$pin" ] || continue # a bundle whose driver has no CLI pin
+    cli_pins=$((cli_pins + 1))
+    linked=$(locked_versions "$lockfile" "$crate")
+    if [ -z "$linked" ]; then
+        echo "[deps] $name: no $crate in Cargo.lock to compare the CLI pin with" >&2
+        fail=1
+        continue
+    fi
+    if [ "v$linked" != "$pin" ]; then
+        echo "[deps] $name: SIBLING_PINS.txt pins $crate's CLI at $pin, but the bundle links $linked" >&2
+        echo "       The capability matrix runs the pinned release, so it would report a" >&2
+        echo "       different driver from the one the app ships. Pin the release this" >&2
+        echo "       bundle links, or move the bundle to $pin." >&2
+        fail=1
+    fi
+done
+
+# A loop that matched no CLI pin reports success having compared nothing.
+if [ "$cli_pins" -eq 0 ]; then
+    echo "[deps] no filesystem bundle was compared with a SIBLING_PINS.txt CLI pin -- nothing was checked" >&2
+    exit 1
+fi
+
 if [ "$fail" -eq 0 ]; then
     echo "all bundle lockfiles pin each crate once, at or above its floor: ${FLOORS[*]}"
+    echo "and each filesystem CLI pin names the release its bundle links ($cli_pins bundles)"
 fi
 exit "$fail"

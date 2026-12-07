@@ -35,6 +35,13 @@ floor="$(floor_of rust-fs-core)"
 # them, beside every other floored crate at its floor -- or, for one crate
 # named in $OVERRIDE as "crate v1 [v2]", at those versions instead ("DROP"
 # leaves it out).
+#
+# The tree carries a SIBLING_PINS.txt and a rust-fs-test package, because the
+# script now also holds each filesystem CLI pin to the release its bundle
+# links. $CLI_PIN is that pin, or "" to leave the file out; $TEST_DRIVER is
+# the version the bundle resolves.
+CLI_PIN="v9.9.9"
+TEST_DRIVER="9.9.9"
 lock() {
     local c="$1"; shift
     local d="$sandbox/$c"
@@ -43,6 +50,7 @@ lock() {
     {
         printf 'version = 3\n\n'
         pkg rust-fs-btrfs 0.6.2
+        [ "$TEST_DRIVER" = DROP ] || pkg rust-fs-test "$TEST_DRIVER"
         local v; for v in "$@"; do pkg rust-fs-core "$v"; done
         local crate min
         while read -r crate min; do
@@ -55,6 +63,9 @@ lock() {
         done <<<"$floors"
         pkg libc 0.2.150
     } > "$d/rust-bundles/dj-test-bundle/Cargo.lock"
+    if [ -n "$CLI_PIN" ]; then
+        printf '# fixture pins\nrust-fs-test %s\n' "$CLI_PIN" > "$d/SIBLING_PINS.txt"
+    fi
     OUT="$(bash "$d/scripts/check-bundle-floors.sh" 2>&1)"; RC=$?
 }
 OVERRIDE=""
@@ -97,6 +108,56 @@ lock vhdx-missing "$floor"
     && ok "control: a lockfile missing a floored crate is refused, by name" \
     || fail "a lockfile without rust-img-vhdx passed"
 OVERRIDE=""
+
+# THE CLI PIN IS THE RELEASE THE BUNDLE LINKS. The matrix runs the pinned
+# binary and records what the driver can do, so a pin ahead of the bundle
+# credits the app with capabilities its linked library lacks, and one behind
+# hides capabilities it has. Both pass silently, so both are refused here.
+echo
+echo "check-bundle-floors: each filesystem CLI pin names the release its bundle links"
+
+CLI_PIN="v9.9.9" lock cli-pin-matches "$floor"
+[ "$RC" = 0 ] && [[ "$OUT" == *"each filesystem CLI pin names the release"* ]] \
+    && ok "a pin equal to the linked release passes" \
+    || fail "a matching CLI pin was refused (rc=$RC): $OUT"
+
+CLI_PIN="v9.9.10" lock cli-pin-ahead "$floor"
+[ "$RC" != 0 ] && [[ "$OUT" == *"pins rust-fs-test's CLI at v9.9.10, but the bundle links 9.9.9"* ]] \
+    && ok "a pin ahead of the linked release is refused, naming both" \
+    || fail "a CLI pin ahead of the bundle passed (rc=$RC): $OUT"
+
+CLI_PIN="v9.9.8" lock cli-pin-behind "$floor"
+[ "$RC" != 0 ] && ok "a pin behind the linked release is refused" \
+    || fail "a CLI pin behind the bundle passed (rc=$RC): $OUT"
+
+# A bundle whose driver has no CLI pin is skipped -- but the tree must still
+# have compared something, so this case carries a second, pinned bundle. A
+# one-bundle tree with no pins at all is the control below.
+CLI_PIN="" lock cli-pin-absent "$floor"
+mkdir -p "$sandbox/cli-pin-absent/rust-bundles/dj-other-bundle"
+{ cat "$sandbox/cli-pin-absent/rust-bundles/dj-test-bundle/Cargo.lock"; pkg rust-fs-other 1.0.0; } \
+    > "$sandbox/cli-pin-absent/rust-bundles/dj-other-bundle/Cargo.lock"
+printf 'rust-fs-other v1.0.0\n' >> "$sandbox/cli-pin-absent/SIBLING_PINS.txt"
+OUT="$(bash "$sandbox/cli-pin-absent/scripts/check-bundle-floors.sh" 2>&1)"; RC=$?
+[ "$RC" = 0 ] && ok "a bundle whose driver has no CLI pin is skipped, not failed" \
+    || fail "a bundle with no CLI pin failed (rc=$RC): $OUT"
+
+# The control for the whole loop: nothing compared must not read as a pass.
+mkdir -p "$sandbox/no-pins/scripts" "$sandbox/no-pins/rust-bundles/dj-test-bundle"
+cp "$REPO/scripts/check-bundle-floors.sh" "$sandbox/no-pins/scripts/"
+cp "$sandbox/cli-pin-matches/rust-bundles/dj-test-bundle/Cargo.lock" \
+   "$sandbox/no-pins/rust-bundles/dj-test-bundle/Cargo.lock"
+OUT="$(bash "$sandbox/no-pins/scripts/check-bundle-floors.sh" 2>&1)"; RC=$?
+[ "$RC" != 0 ] && [[ "$OUT" == *"nothing was checked"* ]] \
+    && ok "control: no CLI pin compared at all is refused, not passed" \
+    || fail "a tree with no CLI pin anywhere passed having compared nothing (rc=$RC): $OUT"
+
+TEST_DRIVER="DROP" CLI_PIN="v9.9.9" lock cli-driver-missing "$floor"
+[ "$RC" != 0 ] && [[ "$OUT" == *"no rust-fs-test in Cargo.lock"* ]] \
+    && ok "a pin with no linked release to compare is refused, by name" \
+    || fail "a CLI pin with no driver in the lockfile passed (rc=$RC): $OUT"
+TEST_DRIVER="9.9.9"
+CLI_PIN="v9.9.9"
 
 bash "$REPO/scripts/check-bundle-floors.sh" --self-test >/dev/null 2>&1 \
     && ok "--self-test still passes" || fail "--self-test fails"
