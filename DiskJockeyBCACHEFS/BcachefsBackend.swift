@@ -11,7 +11,7 @@
  * The shape follows fs_bcachefs.h rather than tidying it. Reads answer nil,
  * false or a negative count on failure, with the reason in `lastErrno()`;
  * writes answer 0 or the driver's negative errno, which `lastErrno()`
- * repeats. Every errno is the platform's number (rust-fs-bcachefs 0.4.1,
+ * repeats. Every errno is the platform's number (rust-fs-bcachefs 0.4.2,
  * fs_bcachefs_last_errno).
  *
  * MIT License — see LICENSE
