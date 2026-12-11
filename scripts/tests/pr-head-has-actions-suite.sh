@@ -94,7 +94,7 @@ else
 fi
 
 if [ "$fails" -gt 0 ]; then
-    echo "pr-head-has-actions-suite.sh: $fails check(s) failed" >&2
+    echo "pr-head-has-actions-suite: $fails check(s) failed" >&2
     exit 1
 fi
-echo "pr-head-has-actions-suite.sh: all checks passed"
+echo "pr-head-has-actions-suite: all checks passed"
