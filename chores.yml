@@ -23,7 +23,7 @@ chore_min_version: 0.6.0
 # is about a quarter over the measurement, and each row says what it is:
 #
 #   tier      lines    bytes   measured (lines / bytes)     headroom   floor
-#   scripts    1270    65700   1,009 / 52,514 (79 files)    26% / 25%  83 files
+#   scripts    1580    82200   1,265 / 65,747 (92 files)    25% / 25%  91 files
 #   library    4510   350000   3,548 / 274,815              27% / 27%  720 cases
 #   app        5200   950000   4,119 / 750,848 (raw)        26% / 27%  90 cases
 #   cli-pipe    270    16200   213 / 12,909 (Linux)         27% / 25%  25 macOS, 37 Linux
@@ -82,6 +82,12 @@ chore_min_version: 0.6.0
 # The DriverKit stack through #534 measured 3,548 lines / 274,815 bytes on
 # CI run 39210982857 (2026-10-19), above the library ceiling. The measured
 # output is retained; the budget rises to 4,510 / 350,000 with 27% headroom.
+#
+# The scripts row is measured again for #623: run 48858100724 (2026-12-11)
+# printed 1,265 lines / 65,747 bytes for 92 files, every check passed, exit
+# 65 only for the budget. The draft-switch guard is the growth that spent the
+# last of the headroom, so the row rises to 1,580 / 82,200, a quarter over
+# that measurement, and the floor to its 91 files.
 #
 # cli-pipe is not a fourth tier: it installs other repositories' releases and
 # runs in its own scheduled workflow, not in `chore test` (#292). Its row is
