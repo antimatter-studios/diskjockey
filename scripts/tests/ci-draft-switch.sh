@@ -100,7 +100,7 @@ else
 fi
 
 if [ "$fails" -gt 0 ]; then
-    echo "ci-draft-switch.sh: $fails check(s) failed" >&2
+    echo "ci-draft-switch: $fails check(s) failed" >&2
     exit 1
 fi
-echo "ci-draft-switch.sh: all checks passed"
+echo "ci-draft-switch: all checks passed"
