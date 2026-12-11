@@ -113,24 +113,31 @@ class FileProviderItem: NSObject, NSFileProviderItem {
         // v3: capabilities expanded from read-only to full read/write.
         // v4: versions carry the remote's kind, modification time and
         //     mode, and the item reports contentModificationDate.
+        // v5: versions carry the remote's opaque revision.
         //
         // The version is the item's remote revision as far as the
-        // backend lets us see it (diskjockey#588). go-networkfs reports
-        // size, kind, a modification time in whole seconds and mode
-        // bits; no backend exposes an ETag or other validator through
-        // it. So a same-size edit is told apart by its modification
-        // time, and two same-size edits inside one second, or a server
-        // that preserves the old timestamp, still collide. Neither
-        // version is ever derived from anything but the stat record.
+        // backend lets us see it (diskjockey#588, diskjockey#613).
+        // go-networkfs reports size, kind, a modification time in whole
+        // seconds and mode bits, and a backend with a validator (a
+        // WebDAV ETag) reports it as the revision. A same-size edit is
+        // told apart by its revision where there is one, and otherwise
+        // by its modification time, where two same-size edits inside
+        // one second, or a server that preserves the old timestamp,
+        // still collide. Neither version is ever derived from anything
+        // but the stat record.
+        //
+        // An absent revision is "-" and a present one is prefixed "r",
+        // so no revision string can equal the absent marker.
         //
         // Fields are joined with NUL, which no filename can contain, so
         // a name holding the separator cannot forge another item's
         // version.
-        let schemaVersion = 4
+        let schemaVersion = 5
         let kind = info.isDirectory ? "dir" : "file"
         let modificationTime = info.modificationTime.map { String($0) } ?? "?"
         let mode = info.mode.map { String($0, radix: 8) } ?? "?"
-        let content = ["v\(schemaVersion)", kind, String(info.size), modificationTime]
+        let revision = info.revision.map { "r" + $0 } ?? "-"
+        let content = ["v\(schemaVersion)", kind, String(info.size), modificationTime, revision]
         let metadata = content + [info.name, mode]
         return NSFileProviderItemVersion(
             contentVersion: Data(content.joined(separator: "\u{0}").utf8),
