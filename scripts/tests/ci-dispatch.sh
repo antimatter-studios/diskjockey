@@ -72,14 +72,39 @@ fi
 
 # A job or step gated on the event, or on the event's payload, can drop a
 # dispatch from the pipeline while every check above still passes: a dispatch
-# has no pull request in its payload. None is gated that way today; one that
-# needs to be must extend this guard to prove a dispatch still runs it.
-gated="$(grep -nE '^ *if:.*github\.event(_name|\.)' "$CI" || true)"
+# has no pull request in its payload. The one gate allowed is a condition whose
+# first term is `github.event_name != 'pull_request' ||`: that term is true for
+# a dispatch (and for push and merge_group), so the disjunction is true and a
+# dispatch runs the job whatever follows. That is the draft guard (#623). Any
+# other event gate must extend this guard to prove a dispatch still runs it.
+PROVEN_PREFIX="github.event_name != 'pull_request' || "
+event_gates() {
+    grep -nE '^ *if:.*github\.event(_name|\.)' "$1" | while IFS= read -r line; do
+        cond="${line#*if: }"
+        [ "${cond#"$PROVEN_PREFIX"}" != "$cond" ] || printf '%s\n' "$line"
+    done
+}
+gated="$(event_gates "$CI")"
 if [ -z "$gated" ]; then
-    ok "no job or step is gated on the event that started the run"
+    ok "no job or step is gated on the event in a way that can skip a dispatch"
 else
     bad "ci.yml gates on the event, which can skip a dispatch: $gated"
 fi
+
+# The exemption is no wider than its proof: an event gate that is not the
+# proven disjunction is still caught, including one that only contains it.
+probe="$(mktemp -d)"
+for cond in "github.event_name == 'pull_request'" \
+            "!github.event.pull_request.draft" \
+            "always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"; do
+    printf 'jobs:\n  x:\n    if: %s\n' "$cond" >"$probe/ci.yml"
+    if [ -n "$(event_gates "$probe/ci.yml")" ]; then
+        ok "an unproven event gate is still caught: $cond"
+    else
+        bad "an unproven event gate passes: $cond"
+    fi
+done
+rm -rf "$probe"
 
 [ "$fails" -eq 0 ] || exit 1
 echo "ci-dispatch: all checks passed"

@@ -40,7 +40,16 @@ on:
   # The cost is bounded. A pull request gets one run either way; this changes
   # which pull requests get one, not how many runs each gets, and the
   # concurrency group below still cancels superseded runs per head branch.
+  #
+  # A draft runs nothing (#623): every pull request opens as a draft, and only
+  # the one promoted per repository should take the macOS runners. The default
+  # types leave out ready_for_review, so promoting a draft would start nothing;
+  # converted_to_draft starts the run whose every job skips, which cancels the
+  # pipeline already running. The draft guard is on `changes` and `scripts`,
+  # the jobs that need nothing; ci-ok still runs and fails a draft's run.
+  # scripts/tests/ci-draft-switch.sh holds this.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # The merge queue's run: main plus the queued pull requests, the run that
   # decides whether they land. The queue reads ci-ok only from a workflow
   # that triggers here.
@@ -81,6 +90,8 @@ jobs:
   # their skip when, and only when, it is false.
   changes:
     name: changes (does this need the full pipeline?)
+    # A draft takes no runner; push, merge_group and dispatch are unchanged.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.c.outputs.code }}
@@ -141,6 +152,8 @@ jobs:
   # defect this job exists for.
   scripts:
     name: Shell scripts
+    # A draft takes no runner; push, merge_group and dispatch are unchanged.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Seven seconds in practice. Five minutes is a hang, not a slow runner —
     # and an unbounded ubuntu job is cheap enough to be forgotten for hours.
