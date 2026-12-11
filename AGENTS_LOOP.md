@@ -89,7 +89,8 @@ Each round's work is done by the agent `chore global:agents:next` names, at xhig
 
 ## PR
 
-- Push the red commit, then `gh pr create --base <base> --title "red: <type>: <subject>"`: a real PR, never `--draft`.
+- Push the red commit, then `gh pr create --draft --base <base> --title "red: <type>: <subject>"`. Every PR opens as a draft: a draft runs no pipeline, so rebasing it on main costs nothing.
+- Promote one PR per repository at a time: rebase it on main, resolve every conflict, then `gh pr ready <N>`. Its pipeline runs then; fix red on the same branch, merge green.
 - Then at once: t3 `link_pull_request`, `gh pr edit N --title "<type>: <subject>"`, push the fix.
 - `gh stack link <stack#> <PR>` when the repo has a stack.
 - Commits: declarative subject plus flat one-line bullets.
