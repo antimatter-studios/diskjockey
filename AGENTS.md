@@ -363,6 +363,7 @@ chore overview:list      # every project in turn, with issue numbers and titles
 chore overview:tsv       # the detail rows as TSV
 chore pr:list            # every pull request across the constellation
 chore pr:external        # only those opened by external contributors
+chore pr:heads           # every promoted pull request whose head GitHub Actions never ran
 chore queue:list         # every pull request waiting in a merge queue (cached 5 minutes)
 chore issue:list         # every open issue, oldest first, as JSON (cached per repository)
 chore branch:reap        # merged branches nothing needs (-- --apply deletes them)
