@@ -32,14 +32,14 @@ final class SystemExtensionActivator: NSObject {
     /// approve it or restart first, or when activation failed; a later call
     /// after a failure submits a new request.
     func activate() async throws {
-        switch activation.state {
-        case .activated:
+        switch activation.mountDecision {
+        case .proceed:
             return
-        case .awaitingUserApproval, .activatedAfterRestart:
-            throw SystemExtensionActivationError(state: activation.state)
-        case .requesting:
+        case .blocked(let state):
+            throw SystemExtensionActivationError(state: state)
+        case .wait:
             break
-        case .idle, .failed:
+        case .request:
             activation.handle(.requestSubmitted)
             declinedDowngrade = false
             let request = OSSystemExtensionRequest.activationRequest(
