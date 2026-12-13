@@ -52,10 +52,42 @@ public enum SystemExtensionReplacementDecision: Equatable, Sendable {
     case cancel
 }
 
+/// What a mount does before it can attach through the virtual disk
+/// extension (diskjockey#619).
+///
+/// A mount can arrive while the app's activation request is still running,
+/// so it waits for that request's result instead of attaching, and it never
+/// reports the mount as done while the extension is not active.
+public enum SystemExtensionActivationDecision: Equatable, Sendable {
+    /// The extension is active: the mount attaches now.
+    case proceed
+    /// No request is outstanding: submit one and wait for its result.
+    case request
+    /// A request is already running: wait for its result.
+    case wait
+    /// The request reached a state only the user can clear: report it.
+    case blocked(SystemExtensionActivationState)
+}
+
 public struct SystemExtensionActivation: Sendable {
     public private(set) var state: SystemExtensionActivationState = .idle
 
     public init() {}
+
+    /// What a mount that needs the extension does next. A failure is not
+    /// terminal for it: a later mount submits a new request.
+    public var mountDecision: SystemExtensionActivationDecision {
+        switch state {
+        case .activated:
+            return .proceed
+        case .idle, .failed:
+            return .request
+        case .requesting:
+            return .wait
+        case .awaitingUserApproval, .activatedAfterRestart:
+            return .blocked(state)
+        }
+    }
 
     public mutating func handle(_ event: SystemExtensionActivationEvent) {
         switch (state, event) {
