@@ -252,6 +252,16 @@ tasks:
     cmds:
       - scripts/am-prs --external {{.CLI_ARGS}}
 
+  pr:heads:
+    desc: Every open, promoted pull request whose head GitHub Actions never ran (add -- --project NAME)
+    # No `sources`, for the same reason as pr:list: the answer is on GitHub.
+    # scripts/check-actions-suite.sh asked the question for one head and only
+    # its own guard called it (#630); this asks it for every promoted head,
+    # one request per project for the list. Exit 1 names the heads with no
+    # run, and exit 2 an unread project.
+    cmds:
+      - scripts/check-pr-heads.sh {{.CLI_ARGS}}
+
   queue:list:
     desc: Every pull request waiting in a merge queue across the constellation (add -- --tsv, --project NAME, --no-cache)
     # No `sources`, for the same reason as overview:list: the answer is on
