@@ -400,7 +400,7 @@ filesystems answer the same way.
    | 1 | failed | an I/O error, a corrupt structure, or a bug: the operation could not complete |
    | 2 | usage | the command line was wrong (clap's own choice) |
    | 3 | unsupported | the verb exists and this driver or format cannot do it at all: not implemented yet, or the format is read-only |
-   | 4 | refused | the volume's current state forbids it — directory not empty, name already exists, target missing, not a directory — from `rm`, `rmdir`, `mv`, `ln`, `mkdir`, `truncate` or `write --at` |
+   | 4 | refused | the volume's current state forbids it — directory not empty, name already exists, target missing, not a directory — from `rm`, `rmdir`, `mv`, `ln`, `mkdir`, `truncate` or `write --at`. The constant is `cli::output::EXIT_REFUSED` |
    | 5 | partial | the operation completed and its output is usable, but some data could not be recovered; the report says which. The constant is `cli::output::EXIT_PARTIAL` |
 
    Each status is a constant in core's `cli::output` (`EXIT_FAILED`,
