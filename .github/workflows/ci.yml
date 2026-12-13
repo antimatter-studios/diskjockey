@@ -163,9 +163,13 @@ jobs:
       # rust-fs-core's agents-core check runs in place from this checkout
       # (scripts/tests/agents-core-check.sh); this repository keeps no copy.
       # The tag is the release whose check reads the guide of the repository
-      # it is run for.
+      # it is run for, and it is the floor check-bundle-floors.sh declares:
+      # the same agent-core v7 block, and the `cli::output` statuses the
+      # exit table names (#627). 0.3.12 carries the block and only three of
+      # them, so a doc naming `EXIT_REFUSED` read as a doc naming a status
+      # nobody ships.
       - name: rust-fs-core, beside this checkout
-        run: git clone --quiet --depth 1 --branch v0.3.12 https://github.com/antimatter-studios/rust-fs-core.git ../rust-fs-core
+        run: git clone --quiet --depth 1 --branch v0.3.17 https://github.com/antimatter-studios/rust-fs-core.git ../rust-fs-core
       - name: Semantics the Xcode job cannot reach
         # The loop, the `<name>: all checks passed` contract and the floor
         # live in scripts/test-scripts.sh, which `chore check:scripts` runs

@@ -552,7 +552,7 @@ Two things worth knowing before you read a green tick here:
 rust-fs-core's `scripts/agents-core-check.sh` verifies the shared block above
 is intact, run in place from the `../rust-fs-core` checkout: this repository
 keeps no copy, as no repository in the family does (rust-fs-core#212), and the
-`Shell scripts` job clones core at v0.3.12 beside the checkout first. It runs
+`Shell scripts` job clones core at v0.3.17 beside the checkout first. It runs
 two ways, and neither needed a new CI job: `chore check:agents-core` calls
 it directly, and `scripts/tests/agents-core-check.sh` — picked up by the
 existing `Shell scripts` glob — runs it against this repository's real
