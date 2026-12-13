@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+#
+# am-runs — every promoted pull request's head must carry a GitHub Actions
+# check suite, and this names the ones that carry none (#603, #612).
+#
+# WHY THIS EXISTS. A pull request with no checks reads as CLEAN, because a
+# pull request with no failing checks has no failing checks. #601 lost every
+# `pull_request` run after it joined a stack: its head's only suites came
+# from `vercel` and `greptile-apps`, `gh pr checks` printed "no checks
+# reported", and a `workflow_dispatch` run on the same commit -- green, all
+# five required checks -- is not attached to the pull request at all. The
+# answer a lane reads is `statusCheckRollup`, and an empty one says "no
+# failing checks" as loudly as a green one does. This is the check that asks
+# instead: which apps reported, and was one of them `github-actions`.
+#
+# A DRAFT IS NOT JUDGED. A draft opens as a draft and runs nothing on
+# purpose (#623), so a draft without a run is the design and not a defect;
+# only a promoted pull request is listed and held to the rule.
+#
+# The projects come from constellation-repositories.sh, like am-prs.
+#
+#   scripts/am-runs                  every open, promoted pull request
+#   scripts/am-runs --project NAME   one project (repeatable)
+#   scripts/am-runs --tsv            the same rows as TSV, with a header
+#   scripts/am-runs --no-cache       ask GitHub even when a fresh answer is kept
+#   scripts/am-runs --print-jq       the row filter, for its own test
+#
+# ONE REQUEST, NOT ONE PER PROJECT, as in am-queue: every project whose
+# answer is stale is asked about in a single GraphQL request, one alias each.
+# When that request fails, each of them is asked on its own: one unreadable
+# project then gets a FETCH FAILED row and the command exits 4, rather than
+# each pull request reading as "no run".
+#
+# EXIT STATUS IS PART OF THE OUTPUT. 0 when every promoted pull request in
+# the projects asked about carries a `github-actions` check suite, 1 when one
+# does not (its row says so), 4 when a project could not be read, 5 when the
+# token is rate limited. Never 0 for a run that asked nothing: a project that
+# cannot be read is not a project with no pull requests.
+#
+# CACHED PER REPOSITORY (github-cache.sh), under the key `pr-runs`, for
+# AM_GITHUB_CACHE_TTL seconds -- 300 here, not the inventory commands' 600,
+# because a run appears a minute or two after a push. Inside that window a
+# run asks GitHub nothing. --no-cache asks anyway, and refreshes the entry.
+# A failed fetch keeps nothing.
+#
+# Environment, for tests:
+#   AM_RUNS_FETCH  command called with every slug one request asks about,
+#                  instead of gh; prints rows of slug then the --print-jq
+#                  fields, unit-separated
+#   AM_GITHUB_CACHE_TTL  seconds an answer is kept (300; 0 asks every time)
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=constellation-repositories.sh
+. "$HERE/constellation-repositories.sh"
+# shellcheck source=github-rate-limit.sh
+. "$HERE/github-rate-limit.sh"
+# shellcheck source=github-cache.sh
+. "$HERE/github-cache.sh"
+PROJECTS=("${CONSTELLATION_REPOSITORIES[@]}")
+
+# What every app that reported on the head says it is: a check run carries its
+# suite's app, a status context its creator. A draft is asked about so it can
+# be left out by name rather than by a second query.
+PR_FIELDS='pullRequests(first: 100, states: OPEN) {
+      nodes {
+        number url isDraft headRefOid
+        statusCheckRollup {
+          contexts(first: 100) {
+            nodes {
+              __typename
+              ... on CheckRun { checkSuite { app { slug } } }
+              ... on StatusContext { context creator { login } }
+            }
+          }
+        }
+      }
+    }'
+
+# alias US number US url US head US apps
+RUNS_JQ='.data | to_entries[]
+    | .key as $alias
+    | (.value.pullRequests.nodes // [])[]
+    | select(.isDraft | not)
+    | [$alias, (.number|tostring), .url, .headRefOid,
+       ([.statusCheckRollup.contexts.nodes[]?
+         | if .__typename == "CheckRun" then .checkSuite.app.slug
+           else (.creator.login // "unknown") end] | unique | join(",")
+         | if . == "" then "-" else . end)]
+    | join("\u001f")'
+
+TSV=0
+TTL="${AM_GITHUB_CACHE_TTL:-300}"
+WANT=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --tsv)      TSV=1 ;;
+        --no-cache) TTL=0 ;;
+        --project)  shift; [ $# -gt 0 ] || { echo "am-runs: --project needs a name" >&2; exit 2; }; WANT+=("$1") ;;
+        --print-jq) printf '%s\n' "$RUNS_JQ"; exit 0 ;;
+        -h|--help)  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *)          echo "am-runs: unknown argument '$1'" >&2; exit 2 ;;
+    esac
+    shift
+done
+case "$TTL" in
+    ''|*[!0-9]*) echo "am-runs: AM_GITHUB_CACHE_TTL must be a number of seconds, not '$TTL'" >&2; exit 2 ;;
+esac
+
+known() {
+    local entry
+    for entry in "${PROJECTS[@]}"; do [ "${entry%%:*}" = "$1" ] && return 0; done
+    return 1
+}
+for w in ${WANT[@]+"${WANT[@]}"}; do
+    known "$w" || { echo "am-runs: '$w' is not a constellation project" >&2; exit 2; }
+done
+wanted() {
+    [ ${#WANT[@]} -eq 0 ] && return 0
+    local w
+    for w in "${WANT[@]}"; do [ "$w" = "$1" ] && return 0; done
+    return 1
+}
+
+# fetch <slug>...: rows of slug US the --print-jq fields, for every slug in
+# one request.
+fetch() {
+    if [ -n "${AM_RUNS_FETCH:-}" ]; then
+        "$AM_RUNS_FETCH" "$@"
+        return $?
+    fi
+    local query="query {" i=0 slug map=""
+    for slug in "$@"; do
+        query+=" r$i: repository(owner: \"${slug%%/*}\", name: \"${slug#*/}\") { $PR_FIELDS }"
+        map+="r$i $slug"$'\n'
+        i=$((i + 1))
+    done
+    query+=" }"
+    local out
+    out="$(gh api graphql -f query="$query" --jq "$RUNS_JQ")" || return $?
+    [ -n "$out" ] || return 0
+    printf '%s\n' "$out" | awk -F'\037' -v OFS='\037' -v map="$map" '
+        BEGIN { n = split(map, m, "\n"); for (i = 1; i <= n; i++) { split(m[i], p, " "); slug[p[1]] = p[2] } }
+        { $1 = slug[$1]; print }'
+}
+
+# The rows of one slug, without the slug: what its cache entry holds.
+rows_of() { # rows_of <slug> <file>
+    awk -F'\037' -v OFS='\037' -v s="$1" '$1 == s { $1 = ""; sub(/^\037/, ""); print }' "$2"
+}
+
+rows="$(mktemp)"; failed="$(mktemp)"; errs="$(mktemp)"; batch="$(mktemp)"
+trap 'rm -f "$rows" "$failed" "$errs" "$batch"' EXIT
+
+# Which projects are asked about, and which of them have no fresh entry.
+names=(); slugs=(); stale=()
+for entry in "${PROJECTS[@]}"; do
+    name="${entry%%:*}"; slug="${entry#*:}"
+    wanted "$name" || continue
+    names+=("$name"); slugs+=("$slug")
+    if [ "$TTL" -gt 0 ] && path="$(github_cache_path "$slug" pr-runs)" \
+        && age="$(github_cache_age "$path")" && [ "$age" -ge 0 ] && [ "$age" -lt "$TTL" ]; then
+        continue
+    fi
+    stale+=("$slug")
+done
+
+# One request for every stale project. On failure, a rate limit stops the run;
+# anything else leaves each stale project to be asked on its own below.
+batched=0
+if [ ${#stale[@]} -gt 0 ]; then
+    if fetch "${stale[@]}" > "$batch" 2>"$errs"; then
+        batched=1
+    else
+        github_stop_if_rate_limited am-runs "${stale[0]#*/}" "$errs" "${AM_RUNS_FETCH:-}"
+    fi
+fi
+
+is_stale() {
+    local s
+    for s in ${stale[@]+"${stale[@]}"}; do [ "$s" = "$1" ] && return 0; done
+    return 1
+}
+
+for i in "${!names[@]}"; do
+    name="${names[$i]}"; slug="${slugs[$i]}"
+    if ! is_stale "$slug"; then
+        # Fresh when the run began: read as it was judged, not judged again.
+        out="$(cat "$(github_cache_path "$slug" pr-runs)")"; rc=$?
+    elif [ "$batched" -eq 1 ]; then
+        # A TTL of 0 reads no entry and keeps this answer as the new one.
+        out="$(github_cached "$slug" pr-runs 0 rows_of "$slug" "$batch")"; rc=$?
+    else
+        rc=1
+        if fetch "$slug" > "$batch" 2>"$errs"; then
+            out="$(github_cached "$slug" pr-runs 0 rows_of "$slug" "$batch")"; rc=$?
+        else
+            github_stop_if_rate_limited am-runs "$name" "$errs" "${AM_RUNS_FETCH:-}"
+        fi
+    fi
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$name" >> "$failed"
+        continue
+    fi
+    [ -n "$out" ] || continue
+    printf '%s\n' "$out" | awk -F'\037' -v OFS='\037' -v name="$name" \
+        'NF >= 4 { print name, $1, $2, $3, $4 }' >> "$rows"
+done
+
+total="$(wc -l < "$rows" | tr -d ' ')"
+nfailed="$(wc -l < "$failed" | tr -d ' ')"
+# A promoted pull request whose reported apps do not include github-actions has
+# no run of its own: whichever apps did report are what the row names.
+norun="$(awk -F'\037' '$5 !~ /(^|,)github-actions(,|$)/' "$rows" | wc -l | tr -d ' ')"
+
+if [ "$TSV" -eq 1 ]; then
+    printf 'project\tpr\turl\thead\tapps\n'
+    tr '\037' '\t' < "$rows"
+elif [ "$total" -eq 0 ]; then
+    # An empty table and a broken query look identical, so say which this is.
+    [ "$nfailed" -gt 0 ] || echo "am-runs: no promoted pull request is open in ${#names[@]} project(s)"
+else
+    awk -F'\037' '
+        { for (i = 1; i <= 5; i++) { c[NR, i] = $i; if (length($i) > w[i]) w[i] = length($i) } }
+        END {
+            split("PROJECT PR LINK HEAD APPS", h, " ")
+            for (i = 1; i <= 5; i++) if (length(h[i]) > w[i]) w[i] = length(h[i])
+            w[2]++  # the # prefix
+            fmt = "%-" w[1] "s  %" w[2] "s  %-" w[3] "s  %-" w[4] "s  %s\n"
+            printf fmt, h[1], h[2], h[3], h[4], h[5]
+            for (r = 1; r <= NR; r++)
+                printf fmt, c[r,1], "#" c[r,2], c[r,3], c[r,4], c[r,5]
+        }' "$rows"
+    echo
+    noun="pull requests"; [ "$total" -eq 1 ] && noun="pull request"
+    printf 'TOTAL — %s open %s across %s project(s), %s without a GitHub Actions run\n' \
+        "$total" "$noun" \
+        "$(cut -d$'\037' -f1 "$rows" | sort -u | wc -l | tr -d ' ')" "$norun"
+fi
+
+if [ "$norun" -gt 0 ]; then
+    echo >&2
+    echo "am-runs: $norun promoted pull request(s) carry no GitHub Actions check suite:" >&2
+    awk -F'\037' '$5 !~ /(^|,)github-actions(,|$)/ { print "    " $1 " #" $2 " " $3 " head " $4 " reported by " $5 }' "$rows" >&2
+    echo "am-runs: a pull request with no checks reads as CLEAN, so this is red on purpose (#603)." >&2
+fi
+
+rc=0
+[ "$norun" -gt 0 ] && rc=1
+if [ "$nfailed" -gt 0 ]; then
+    echo >&2
+    echo "am-runs: $nfailed project(s) could not be read:" >&2
+    sed 's/^/    FETCH FAILED  /' "$failed" >&2
+    echo "am-runs: the list above is incomplete BY THAT MUCH." >&2
+    exit 4
+fi
+exit "$rc"
