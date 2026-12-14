@@ -14,10 +14,12 @@ name: CLI transfer pipe
 # schedule, on demand, and on the pull requests that change the test itself —
 # and .github-guard declares it advisory, so it is never a required check.
 #
-# TWO LEGS. macos-26 (arm64), and ubuntu-latest, where mkfs.xfs (xfsprogs),
+# TWO LEGS. macos-26 (arm64), and ubuntu-24.04, where mkfs.xfs (xfsprogs),
 # mkfs.btrfs (btrfs-progs) and mkfs.bcachefs (bcachefs-tools) live: neither
-# XFS nor Btrfs has a macOS build. A cell a release does not carry yet is
-# named with the work that provides it and fails the run: nothing skips.
+# XFS nor Btrfs has a macOS build. 24.04 is pinned rather than latest because
+# 26.04's archive no longer carries bcachefs-tools, so its mkfs.bcachefs cannot
+# be installed there. A cell a release does not carry yet is named with the work
+# that provides it and fails the run: nothing skips.
 
 on:
   schedule:
@@ -74,7 +76,7 @@ jobs:
 
   cli-transfer-pipe-linux:
     name: CLI transfer pipe (Linux)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

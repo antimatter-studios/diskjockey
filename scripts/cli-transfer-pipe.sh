@@ -263,6 +263,9 @@ manifest_leg() {
 }
 
 run_all() {
+    # The install writes its log beside the tools it installs, so the state
+    # directory exists before the redirection that names it.
+    mkdir -p "$STATE" || exit 1
     if [ "${1:-}" != --no-install ]; then
         bash scripts/install-cli-capabilities.sh --dest "$STATE/tools" > "$STATE/install.log" 2>&1 \
             || { echo "cli-transfer-pipe: the pinned releases could not be installed: $(tail -3 "$STATE/install.log")"; exit 1; }
