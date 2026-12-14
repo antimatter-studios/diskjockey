@@ -39,19 +39,30 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
 
 # ONE IMAGE PER WRITABLE FORMAT, and one per read-only format for the
-# refusal: the size each format's own mkfs is given. The format's `on`
-# column says which platform has the image builder — XFS and Btrfs have no
-# macOS build. bcachefs is experimental and its released CLI has no mkfs
-# verb, so its image comes from bcachefs-tools' oracle.
+# refusal: the size each image is given. The format's `on` column says which
+# platform has the image builder — XFS and Btrfs have no macOS build.
 #
-# format     on     mkfs      size   builder
-FORMATS='ext4    all  own   64M  -
-ntfs       all  own     64M  -
-xfs        linux own     256M -
-btrfs      linux own     256M -
-bcachefs   linux oracle  256M mkfs.bcachefs
-erofs      all  oracle  0    mkfs.erofs
-squashfs   all  oracle  0    mksquashfs'
+# WHO BUILDS IT, AND WHY NOT THE NAME ON PATH. The verified install exposes
+# only `fs.<fs>` on PATH, so no bundled mkfs can shadow an independent
+# fixture builder; the rest of each release's dotted names stay at
+# `<state>/tools/packages/<fs>/bin/`. A writable format's image is therefore
+# made by ITS OWN released mkfs, called by that path: `--size` is the size it
+# is given, and the tool that made the image is the tool being measured.
+# bcachefs is experimental and its released CLI has no mkfs verb, so its
+# image is a sparse file bcachefs-tools formats; the read-only formats have
+# no mkfs of their own at all and come from the independent builders.
+#
+# The sizes are the builders' minimums, not round numbers: mkfs.xfs refuses
+# a device under 300 MiB and mkfs.btrfs's minimum is 109 MiB (both measured
+# in scripts/cli-pipe.sh, where a smaller device stopped the run).
+# format     on     mkfs     size    builder
+FORMATS='ext4    all  own    64M   -
+ntfs       all  own    64M   -
+xfs        linux own    320M  -
+btrfs      linux own    128M  -
+bcachefs   linux oracle 256M  bcachefs
+erofs      all  oracle 0     mkfs.erofs
+squashfs   all  oracle 0     mksquashfs'
 
 # A FORMAT WITHOUT A WRITABLE IMAGE still exports a tree; the read-only
 # formats refuse an import with 3 before reading their input, which is the
@@ -105,20 +116,30 @@ fs.btrfs    import --manifest the --manifest and --resume flags carry no release
 fs.bcachefs import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)'
 
 # ---------------------------------------------------------------- install
+# A writable format's mkfs is the release's own, at the path the verified
+# install keeps every dotted name but `fs.*`. A missing one is named with
+# the release that has to carry it; a missing independent builder is named
+# with the package that installs it.
 require_tools() {
-    local missing=0 format on mkfs size builder tool
-    while read -r format on mkfs size builder; do
+    local missing=0 format on mkfs size _builder
+    while read -r format on mkfs size _builder; do
         [ -n "$format" ] && on_here "$on" || continue
         command -v "fs.$format" >/dev/null 2>&1 \
             || { echo "MISSING fs.$format — from rust-fs-$format's released CLI (scripts/install-cli-capabilities.sh installs it)"; missing=$((missing + 1)); }
         [ "$mkfs" = own ] || continue
-        command -v "mkfs.$format" >/dev/null 2>&1 \
-            || { echo "MISSING mkfs.$format — from rust-fs-$format's released CLI"; missing=$((missing + 1)); }
+        [ -x "$STATE/tools/packages/$format/bin/mkfs.$format" ] \
+            || { echo "MISSING mkfs.$format — the rust-fs-$format release carries no bin/mkfs.$format; publish it in that release's CLI archive"; missing=$((missing + 1)); }
     done <<EOF
 $FORMATS
 EOF
     command -v mkfs.erofs >/dev/null 2>&1 || { echo "MISSING mkfs.erofs — apt-get install erofs-utils (brew install erofs-utils)"; missing=$((missing + 1)); }
     command -v mksquashfs >/dev/null 2>&1 || { echo "MISSING mksquashfs — apt-get install squashfs-tools (brew install squashfs)"; missing=$((missing + 1)); }
+    # bcachefs-tools is Linux-only, and its `format` takes the device's own
+    # size, so the image is a sparse file of that size first.
+    if [ "$HERE" = linux ]; then
+        command -v bcachefs >/dev/null 2>&1 || { echo "MISSING bcachefs — apt-get install bcachefs-tools"; missing=$((missing + 1)); }
+        command -v truncate >/dev/null 2>&1 || { echo "MISSING truncate — apt-get install coreutils"; missing=$((missing + 1)); }
+    fi
     [ "$missing" = 0 ] || { echo "cli-transfer-pipe: $missing tool(s) missing; nothing skips, so the run fails"; return 1; }
 }
 
@@ -151,16 +172,21 @@ manifest_of() {
 }
 
 # ------------------------------------------------------------ the images
+# make_image FORMAT SIZE IMAGE LOG — the image the format's cells start
+# from. The released mkfs is called by the path the verified install keeps
+# it at, never by the name on PATH: only `fs.*` is exposed there, so a
+# bundled mkfs cannot shadow an independent builder, and the tool that made
+# the image is the release being measured. A builder that takes no size is
+# given a sparse file of it first.
 make_image() {
-    local format="$1" on="$2" mkfs="$3" size="$4" builder="$5" image="$6" log="$7"
+    local format="$1" size="$2" image="$3" log="$4"
+    local own="$STATE/tools/packages/$1/bin/mkfs.$1"
     case "$format" in
         erofs)    mkfs.erofs -b 4096 "$image" "$STATE/work/open" >"$log" 2>&1 ;;
         squashfs) mksquashfs "$STATE/work/open" "$image" -noappend -no-progress >"$log" 2>&1 ;;
-        *)        if [ "$mkfs" = own ]; then
-                      "mkfs.$format" --size "$size" "$image" >"$log" 2>&1
-                  else
-                      "$builder" --size "$size" "$image" >"$log" 2>&1
-                  fi ;;
+        bcachefs) truncate -s "$size" "$image" >"$log" 2>&1 \
+                      && bcachefs format --force "$image" >>"$log" 2>&1 ;;
+        *)        "$own" --size "$size" "$image" >"$log" 2>&1 ;;
     esac
 }
 
@@ -281,17 +307,12 @@ run_all() {
     manifest_of "$WORK/src" "$WORK/src.manifest" \
         || { echo "cli-transfer-pipe: the source manifest could not be made"; exit 1; }
 
-    local format on mkfs size builder image
-    while read -r format on mkfs size builder; do
+    local format on mkfs size image
+    while read -r format on mkfs size _builder; do
         [ -n "$format" ] && on_here "$on" || continue
         image="$WORK/$format.img"
-        if [ "$mkfs" = own ]; then
-            "mkfs.$format" --size "$size" "$image" > "$WORK/$format-mkfs.log" 2>&1 \
-                || { fail "mkfs.$format made no $size image$(why "$WORK/$format-mkfs.log")"; continue; }
-        else
-            make_image "$format" "$on" "$mkfs" "$size" "$builder" "$image" "$WORK/$format-mkfs.log" \
-                || { fail "the $format image could not be made$(why "$WORK/$format-mkfs.log")"; continue; }
-        fi
+        make_image "$format" "$size" "$image" "$WORK/$format-mkfs.log" \
+            || { fail "the $format image could not be made$(why "$WORK/$format-mkfs.log")"; continue; }
         case " $READONLY " in
             *" $format "*) refusal_leg "$format" "$image" ;;
             *)             single_leg "$format" "$image"
