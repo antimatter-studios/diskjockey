@@ -343,6 +343,14 @@ tasks:
     cmds:
       - scripts/cli-pipe.sh {{.CLI_ARGS}}
 
+  test:cli-transfer-pipe:
+    desc: A generated tree moves between the released drivers' tools — verified import and export, compared by SHA-256
+    # Its own advisory workflow for the same reason as test:cli-pipe: the
+    # subject is other repositories' published releases and their images, so a
+    # change here can neither cause nor fix its answer. No `sources`.
+    cmds:
+      - scripts/cli-transfer-pipe.sh {{.CLI_ARGS}}
+
   test:xfs-v5-release:
     desc: Signed macOS XFS v5 release validation — requires reviewed fixtures and Linux oracle evidence
     # Separate from unsigned PR tiers. See docs/xfs-v5-release-validation.md.
