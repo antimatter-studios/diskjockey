@@ -105,8 +105,8 @@ fi
 
 echo
 if [ "$fails" -eq 0 ]; then
-    echo 'cli-transfer-pipe.sh: all checks passed'
+    echo 'cli-transfer-pipe: all checks passed'
 else
-    echo "cli-transfer-pipe.sh: $fails check(s) failed" >&2
+    echo "cli-transfer-pipe: $fails check(s) failed" >&2
 fi
 exit "$((fails > 0))"
