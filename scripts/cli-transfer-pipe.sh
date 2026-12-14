@@ -113,7 +113,12 @@ fs.ext4     import --manifest the --manifest and --resume flags carry no release
 fs.ntfs     import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
 fs.xfs      import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
 fs.btrfs    import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
-fs.bcachefs import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)'
+fs.bcachefs import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
+fs.ext4     import --verify     the --verify file import carries no released ext4 CLI yet
+fs.ntfs     import --verify     the --verify file import carries no released ntfs CLI yet
+fs.xfs      import --verify     the --verify file import and a released export carry no released XFS CLI yet
+fs.btrfs    import --verify     the --verify file import carries no released Btrfs CLI yet
+fs.bcachefs import --verify     the --verify file import carries no released bcachefs CLI yet'
 
 # ---------------------------------------------------------------- install
 # A writable format's mkfs is the release's own, at the path the verified
@@ -191,11 +196,35 @@ make_image() {
 }
 
 # --------------------------------------------------------------- the legs
+# verb_available TOOL VERB — the released tool's own help names VERB. A tool
+# that answers 2 for it has no such command, so nothing in this check can
+# reach it: that is a cell naming the release it waits for, never a usage
+# error of the transfer, which the transfer itself answers 2 for.
+verb_available() { "$1" /nonexistent "$2" --help >/dev/null 2>&1; }
+
+# release_of FORMAT — the tag the verified install measured, from its own
+# releases.tsv, so a red cell names the release it was measured on.
+release_of() { awk -F'\t' -v r="rust-fs-$1" '$1 == r { print $2 }' "$STATE/tools/releases.tsv" 2>/dev/null; }
+
+# awaiting TOOL OPTION — the work that provides the option, from the table.
+awaiting() {
+    printf '%s\n' "$AWAITING" \
+        | awk -v t="$1" -v o="$2" '$1 == t && $3 == o { $1 = ""; $2 = ""; $3 = ""; sub(/^ +/, ""); print }'
+}
+
 # single_leg FORMAT — one file imported with --verify, exported with
 # --verify, and compared by SHA-256. Two cells, and both count.
 single_leg() {
     local format="$1" image="$2" out="$STATE/work/single-$1" log="$STATE/work/$1-single.log"
     rm -f "$out"
+    if ! verb_available "fs.$format" import; then
+        fail "fs.$format $(release_of "$format") carries no import verb, so no file reaches it; the release that carries the import the driver ships is what this cell waits for"
+        return
+    fi
+    if ! has_option "fs.$format" import --verify; then
+        fail "fs.$format's released import does not carry --verify, so no file is verified on the way in; $(awaiting "fs.$format" --verify)"
+        return
+    fi
     if "fs.$format" "$image" import --verify "$STATE/work/src/large.bin" /t/large.bin >"$log" 2>&1; then
         ok "fs.$format imports a file with --verify"
     else
@@ -221,7 +250,7 @@ tree_leg() {
     local format="$1" image="$2" out="$STATE/work/tree-$1" log="$STATE/work/$1-tree.log"
     rm -rf "$out"
     if ! has_option "fs.$format" import --recursive; then
-        fail "fs.$format's released import does not carry --recursive, so no generated tree reaches it; $(printf '%s\n' "$AWAITING" | awk -v t="fs.$format" '$1 == t && $3 == "--recursive" { $1 = ""; $2 = ""; $3 = ""; sub(/^ +/, ""); print }')"
+        fail "fs.$format's released import does not carry --recursive, so no generated tree reaches it; $(awaiting "fs.$format" --recursive)"
         return
     fi
     if "fs.$format" "$image" import --recursive --preserve=links,times "$STATE/work/src" /t >"$log" 2>&1; then
@@ -249,6 +278,10 @@ tree_leg() {
 refusal_leg() {
     local format="$1" image="$2" before="$STATE/work/$1-before.img" log="$STATE/work/$1-refusal.log" rc
     cp "$image" "$before" || return 1
+    if ! verb_available "fs.$format" import; then
+        fail "fs.$format $(release_of "$format") carries no import verb, so no refusal can be observed and its image is untouched; the release that carries the import the driver ships is what this cell waits for"
+        return
+    fi
     "fs.$format" "$image" import --verify "$STATE/work/src/large.bin" /t/large.bin >"$log" 2>&1
     rc=$?
     case "$rc" in
@@ -272,7 +305,7 @@ refusal_leg() {
 manifest_leg() {
     local format="$1" image="$2" manifest="$STATE/work/$1.manifest" log="$STATE/work/$1-resume.log" pid
     if ! has_option "fs.$format" import --manifest; then
-        fail "fs.$format's released import does not carry --manifest, so no import resumes; $(printf '%s\n' "$AWAITING" | awk -v t="fs.$format" '$1 == t && $3 == "--manifest" { $1 = ""; $2 = ""; $3 = ""; sub(/^ +/, ""); print }')"
+        fail "fs.$format's released import does not carry --manifest, so no import resumes; $(awaiting "fs.$format" --manifest)"
         return
     fi
     rm -f "$manifest"
