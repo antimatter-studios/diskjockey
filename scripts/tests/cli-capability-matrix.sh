@@ -182,15 +182,15 @@ STUB_PINS="$ROOT/SIBLING_PINS.txt"
 # A missing reference builder must stop fixture preparation and the missing
 # seed must stop the installed matrix before release download or execution.
 mkdir "$sandbox/no-builders"
-while read -r driver builder package; do
+while read -r driver builder install_hint; do
     fixture_task="scripts/$driver-capability-fixture.sh --dest NEW_DIR"
     dest="$sandbox/without-$driver"
     rc=0
     PATH="$sandbox/no-builders" "$BASH" "$ROOT/scripts/$driver-capability-fixture.sh" --dest "$dest" \
         > "$sandbox/builder.out" 2>&1 || rc=$?
     if [ "$rc" = 1 ] && [ ! -e "$dest" ] \
-        && grep -qF "missing $builder; install $package (apt-get install $package)" "$sandbox/builder.out"; then
-        ok "$driver refuses a missing builder and names its installation command"
+        && grep -qF "missing $builder; install $install_hint" "$sandbox/builder.out"; then
+        ok "$driver refuses a missing builder and names how to install it"
     else fail "$driver missing-builder check exited $rc: $(head -2 "$sandbox/builder.out")"; fi
 
     header
@@ -204,12 +204,13 @@ while read -r driver builder package; do
         ok "$driver missing seed names its builder before any release activity"
     else fail "$driver missing seed did not stop with the builder command"; fi
 done <<'BUILDERS'
-ext4 mke2fs e2fsprogs
-ntfs mkntfs ntfs-3g
-xfs mkfs.xfs xfsprogs
-btrfs mkfs.btrfs btrfs-progs
-erofs mkfs.erofs erofs-utils
-squashfs mksquashfs squashfs-tools
+ext4 mke2fs e2fsprogs (apt-get install e2fsprogs)
+ntfs mkntfs ntfs-3g (apt-get install ntfs-3g)
+xfs mkfs.xfs xfsprogs (apt-get install xfsprogs)
+btrfs mkfs.btrfs btrfs-progs (apt-get install btrfs-progs)
+bcachefs bcachefs FUSE-enabled bcachefs-tools
+erofs mkfs.erofs erofs-utils (apt-get install erofs-utils)
+squashfs mksquashfs squashfs-tools (apt-get install squashfs-tools)
 BUILDERS
 
 header; row fs.ext4 0 ok
@@ -259,6 +260,9 @@ for driver in $drivers; do
     for ((cell = 1; cell <= 11; cell++)); do printf '\t0@%s' "$pin" >> "$published"; done
     if [ "$driver" = ntfs ]; then printf '\t0@%s\n' "$pin"; else printf '\t3@%s\n' "$pin"; fi >> "$published"
     while IFS= read -r args; do
+        if [ "$driver" = bcachefs ] && [ "$args" = $'ls\t--recursive\t/' ]; then
+            args=$'tree\t/'
+        fi
         printf 'fs.%s\t%s\n' "$driver" "$args" >> "$expected"
     done <<'ARGUMENTS'
 stat	/data.bin
