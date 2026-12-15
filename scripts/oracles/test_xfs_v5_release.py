@@ -260,7 +260,13 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(log["exit"], 69)
         self.assertIn("module-disabled", log["output"])
 
-    def fake_job(self, mutate_check=False, corrupt_oracle=False, case_id="rw-base"):
+    def fake_job(
+        self,
+        mutate_check=False,
+        corrupt_oracle=False,
+        case_id="rw-base",
+        mutate_mount=False,
+    ):
         """Exercise orchestration with local directories, never claim an FSKit result."""
         case = next(c for c in self.matrix if c["id"] == case_id)
         case["files"] = {"sf/aaaa": runner.hashlib.sha256(b"Linux seed\n").hexdigest()}
@@ -278,8 +284,12 @@ class MatrixTests(unittest.TestCase):
                     seed.parent.mkdir()
                     seed.write_bytes(b"Linux seed\n")
                 yield expected["exit"] == 0
+                if mutate_mount:
+                    self.image.write_bytes(b"the rejected mount changed the image")
 
             def command(self, args, expected=None):
+                if args[0] == "/usr/bin/cmp":
+                    return super().command(args, expected)
                 if args[-2] == "-n" and "fsck_fskit" in str(args):
                     if mutate_check:
                         self.image.write_bytes(b"check must not write")
@@ -300,6 +310,19 @@ class MatrixTests(unittest.TestCase):
                 return json.dumps(report).encode()
 
         return FakeJob(self.root), next(c for c in self.load() if c["id"] == case_id)
+
+    def image_comparison(self, case_id):
+        records = [
+            json.loads(path.read_text()) for path in self.root.glob("command-*.json")
+        ]
+        comparisons = [
+            record
+            for record in records
+            if record["argv"]
+            == ["/usr/bin/cmp", str(self.image), str(self.root / case_id / "volume.img")]
+        ]
+        self.assertEqual(len(comparisons), 1, f"expected one cmp record for {case_id}")
+        return comparisons[0]
 
     def test_case_remount_oracle_and_source_preservation(self):
         job, case = self.fake_job()
@@ -365,6 +388,7 @@ class MatrixTests(unittest.TestCase):
                 job.case(case, "/test/oracle")
             result = json.loads((self.root / case_id / "result.json").read_text())
             self.assertEqual(result["before_sha256"], result["after_sha256"])
+            self.assertEqual(self.image_comparison(case_id)["exit"], 0)
 
     def test_read_only_case_cannot_pass_when_write_succeeds(self):
         job, case = self.fake_job(case_id="ro-request")
@@ -386,6 +410,18 @@ class MatrixTests(unittest.TestCase):
                 result["before_sha256"] == result["after_sha256"],
                 case_id != "repairable",
             )
+
+            if case_id != "repairable":
+                self.assertEqual(self.image_comparison(case_id)["exit"], 0)
+
+    def test_changed_unsupported_image_fails_comparison(self):
+        case_id = "unsupported"
+        job, case = self.fake_job(case_id=case_id, mutate_mount=True)
+        with self.assertRaises(ValueError):
+            job.case(case, "/test/oracle")
+        comparison = self.image_comparison(case_id)
+        self.assertEqual(comparison["exit"], 1)
+        self.assertFalse((self.root / case_id / "result.json").exists())
 
     def test_main_checks_build_receipt_and_records_complete_run(self):
         self.load()
