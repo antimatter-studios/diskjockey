@@ -241,14 +241,24 @@ files' owner, so the files belong to the CI user, not root.
 
 ## The bcachefs seed
 
-Run `bash scripts/bcachefs-capability-fixture.sh --dest NEW_DIR` on Linux
-with FUSE-enabled `bcachefs-tools`, `fuse3`, `util-linux`, `acl`, and `attr`.
-The runner must be able to mount via `/dev/fuse`. The reference formatter
-imports a staged tree into a sparse 256 MiB `bcachefs.img`. The userspace
-checker (`bcachefs fsck -f -n -K`) checks the image, then a read-only reference
-FUSE mount verifies the file bytes, empty directory, hard link, symlink, and
-`user.capability=seed` attribute. The image and `payload.bin` are published
-after the reference mount is unmounted. This fixture has no named streams.
+For the kernel-verified seed, run
+`bash scripts/bcachefs-capability-fixture.sh --dest NEW_DIR --kernel` as root
+in a disposable Linux guest with a compatible bcachefs kernel and
+`bcachefs-tools`, `util-linux`, `acl`, and `attr`. Load the module with
+`modprobe bcachefs` before running the builder. The builder checks for
+kernel support before formatting and requires a read-only bcachefs loop
+mount. The dedicated shell guard exercises missing formatter and missing
+kernel failures.
+
+The reference formatter imports a staged tree into a sparse 256 MiB
+`bcachefs.img`. After `bcachefs fsck -f -n -K`, the builder verifies file
+bytes, the empty directory, the hard link, the symlink, and
+`user.capability=seed` through the mounted filesystem. It publishes the
+image and `payload.bin` after unmounting. This fixture has no named streams.
+
+For local diagnostics, omit `--kernel` to verify the seed through the
+reference userspace FUSE mount. That mode requires FUSE-enabled
+`bcachefs-tools`, `fuse3`, and a runner with access to `/dev/fuse`.
 
 ## The erofs seed
 
