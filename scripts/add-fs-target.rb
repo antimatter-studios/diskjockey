@@ -5,7 +5,7 @@
 #
 # Generalizes scripts/add-ext4-target.rb into a reusable, parameterized
 # generator. Where add-ext4-target.rb hard-coded the EXT4 names + linked
-# the am-img-* container readers (-lqcow2/-lvhd/-lvhdx/-lvmdk), this
+# the rust-img-* container readers (-lqcow2/-lvhd/-lvhdx/-lvmdk), this
 # script is driven by env vars and links ONLY the single filesystem
 # static lib. It is intended for the read-only filesystem extensions
 # (EROFS, SquashFS) whose crates don't pull in the disk-image container

@@ -14,10 +14,10 @@
 # ../rust-blk-probe had checked out -- any branch, any uncommitted change --
 # for the one binary that parses untrusted images before anything is
 # mounted. scripts/sibling-build.sh cannot pin it either: its `artifact` is a
-# file rather than a directory, and its six parser crates (am-fs-core, the
-# am-img-* readers, am-partitions) are `path = "../rust-*"` dependencies, so
-# pinning the probe's tag alone would still compile whatever those six
-# checkouts held.
+# file rather than a directory, and its six parser dependencies came from
+# sibling checkouts. Pinning the probe's tag alone would still compile
+# whatever versions of the core, image readers, and partition parser
+# those checkouts held.
 #
 # The release tarball has none of those problems. rust-disk-partitions'
 # release-blk-probe.yml builds it against the workspace's own crates, and
