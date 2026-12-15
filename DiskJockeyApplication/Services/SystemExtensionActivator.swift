@@ -61,7 +61,7 @@ final class SystemExtensionActivator: NSObject {
             result = .success(())
         case .awaitingUserApproval, .activatedAfterRestart:
             result = .failure(SystemExtensionActivationError(state: activation.state))
-        case .failed(let code):
+        case .failed(let code, _):
             logger.error("activation failed: OSSystemExtensionError \(code, privacy: .public)")
             result = .failure(SystemExtensionActivationError(state: activation.state))
         }
@@ -98,12 +98,14 @@ extension SystemExtensionActivator: OSSystemExtensionRequestDelegate {
     }
 
     nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
-        let code = (error as NSError).code
+        let error = error as NSError
+        let code = error.code
+        let description = error.localizedDescription
         MainActor.assumeIsolated {
             if declinedDowngrade && code == OSSystemExtensionError.Code.requestCanceled.rawValue {
                 handle(.completed)
             } else {
-                handle(.failed(code: code))
+                handle(.failed(code: code, description: description))
             }
         }
     }

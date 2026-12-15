@@ -53,6 +53,23 @@ struct SystemExtensionActivationPromptTests {
         #expect(prompt.action == .retry)
     }
 
+    @Test func aFailureShowsTheUnderlyingErrorDescription() throws {
+        let error = NSError(
+            domain: "OSSystemExtensionErrorDomain",
+            code: 99,
+            userInfo: [NSLocalizedDescriptionKey: "macOS blocked this extension because it requires managed approval."]
+        )
+        var activation = SystemExtensionActivation()
+        activation.handle(.requestSubmitted)
+        activation.handle(.failed(code: error.code, description: error.localizedDescription))
+
+        let mountError = SystemExtensionActivationError(state: activation.state)
+        let prompt = try #require(mountError.prompt)
+        #expect(prompt.message.contains(error.localizedDescription))
+        #expect(mountError.localizedDescription == prompt.message)
+        #expect(prompt.action == .retry)
+    }
+
     @Test func anUnknownFailureCodeStillNamesTheCode() throws {
         let prompt = try #require(SystemExtensionActivationPrompt(state: .failed(code: 99)))
         #expect(prompt.message.contains("unknown error"))
