@@ -35,6 +35,17 @@ parse_row() {
     fi
 }
 
+missing_image() {
+    local tool="$1" fixture="$2" driver builder
+    driver="${tool#fs.}"
+    builder="scripts/$driver-capability-fixture.sh"
+    if [ "$fixture" = "$driver.img" ] && [ -f "$ROOT/$builder" ]; then
+        fail "row $number: missing image $fixture; run bash $builder --dest NEW_DIR, then use --images NEW_DIR"
+    else
+        fail "row $number: missing image $fixture; build the independent fixtures (#402)"
+    fi
+}
+
 run_all() {
     local matrix="$1" images="$2" install="${3:-0}" work line number=0 rows=0 ran=0 rc input image before out err prior
     local -a fields
@@ -68,7 +79,7 @@ run_all() {
                 || fail "row $number: missing tool ${fields[0]}; use --install for its pinned release (#488)"
         fi
         [ -f "$images/${fields[1]}" ] \
-            || fail "row $number: missing image ${fields[1]}; build the independent fixtures (#402)"
+            || missing_image "${fields[0]}" "${fields[1]}"
         if [ "${fields[3]}" != - ] && [ ! -f "$images/${fields[3]}" ]; then
             fail "row $number: missing stdin fixture ${fields[3]}"
         fi
