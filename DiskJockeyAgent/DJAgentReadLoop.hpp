@@ -36,13 +36,18 @@ public:
         DJAgentImageGeometry image = {};
         reader = hooks.open(hooks.context, proof, &image);
         if (!reader) return false;
-        if (!DJMountRequestGetGeometry(&mount, sizeof(mount), image.virtualSize, &geometry) ||
+        DJMountRequest effectiveMount = mount;
+        effectiveMount.blockSize = image.logicalSectorSize;
+        if (!image.logicalSectorSize ||
+            (mount.blockSize && mount.blockSize != image.logicalSectorSize) ||
+            !DJMountRequestGetGeometry(&effectiveMount, sizeof(effectiveMount), image.virtualSize, &geometry) ||
             !(payload = malloc(kDJReadMaxBytes))) { stop(); return false; }
         deviceID = identity;
         connected = hooks.connect(hooks.context, this, kDJReadProtocolVersion, identity, image.virtualSize);
         if (!connected) { stop(); return false; }
         return true;
     }
+    uint32_t blockSize() const { return connected ? geometry.blockSize : 0; }
     /* AsyncCompletion packs DJReadRequest into five native 64-bit words.
      * Check the count before copying, including the packed 32-bit fields. */
     void receive(bool success, const uint64_t *words, uint32_t count) {

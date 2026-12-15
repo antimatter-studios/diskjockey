@@ -75,6 +75,15 @@ int32_t DJAgentReadEndpointCall(DJAgentReadEndpoint *e, uint64_t selector,
     uint64_t *output, uint32_t *outputCount) {
     assert(pthread_main_np());
     if (!e || !e->connection) return kIOReturnNotOpen;
+    DJMountRequest mount;
+    if (selector == kDJSelectorMountImage) {
+        const uint32_t blockSize = e->loop.blockSize();
+        if (!blockSize) return kIOReturnNotOpen;
+        if (!structure || structureSize != sizeof(mount)) return kIOReturnBadArgument;
+        memcpy(&mount, structure, sizeof(mount));
+        mount.blockSize = blockSize;
+        structure = &mount;
+    }
     return IOConnectCallMethod(e->connection, uint32_t(selector), input, inputCount,
         structure, structureSize, output, outputCount, nullptr, nullptr);
 }
