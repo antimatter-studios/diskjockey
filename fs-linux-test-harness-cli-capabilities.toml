@@ -1,0 +1,11 @@
+[project]
+name = "diskjockey-cli-capabilities"
+
+[vm]
+guest = "debian-13"
+
+[setup]
+script = "scripts/oracles/bcachefs-capability-setup.sh"
+
+[share]
+dir = "tmp/cli-capabilities-share"
