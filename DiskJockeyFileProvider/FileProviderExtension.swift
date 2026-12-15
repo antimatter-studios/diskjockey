@@ -498,13 +498,13 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                if renamed {
-                    try direct.renameItem(from: oldPath, to: newPath)
-                }
-                if updateContents, let src = newContents {
-                    let data = try Data(contentsOf: src)
-                    try direct.writeFile(path: newPath, data: data)
-                }
+                try Self.mutations(using: direct).modifyItem(
+                    from: oldPath, to: newPath, baseVersion: version,
+                    renamed: renamed,
+                    readContents: updateContents ? newContents.map { url in
+                        { try Data(contentsOf: url) }
+                    } : nil
+                )
                 let info = try direct.stat(path: newPath)
                 let parentPath = (newPath as NSString).deletingLastPathComponent
                 let resultItem = FileProviderItem(info: info.toFileItem(), parentPath: parentPath)
@@ -538,7 +538,7 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try direct.removeItem(path: path)
+                try Self.mutations(using: direct).deleteItem(path: path, baseVersion: version)
                 completionHandler(nil)
                 let parentPathRaw = (path as NSString).deletingLastPathComponent
                 let parentIdentifier: NSFileProviderItemIdentifier =
@@ -560,6 +560,18 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
         return Progress()
     }
 
+
+    private static func mutations(using direct: FileProviderDirectClient) -> FileProviderMutations {
+        FileProviderMutations(
+            stat: { try direct.stat(path: $0).toFileItem() },
+            write: { path, data, _ in
+                try direct.writeFile(path: path, data: data)
+                return nil
+            },
+            rename: { from, to, _ in try direct.renameItem(from: from, to: to) },
+            remove: { path, _ in try direct.removeItem(path: path) }
+        )
+    }
 
     // MARK: - Enumeration
 
