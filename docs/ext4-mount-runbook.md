@@ -166,6 +166,13 @@ logs for #618 on success or failure. After the `ext4img` proof, repeat with
 each module that declares path URLs, using its own `FSShortName`, fixture
 and extension log.
 
+If the scratch mount fails before `probeFileResource`, repeat on the same
+host with a known-working path-only FSKit module, using that module's own
+image format and short name. Keep its mount exit and probe log with the
+failed `ext4img` run. A successful control shows that `mount -F` can deliver
+a path resource on this host. Record the outcome under
+[the Path A investigation](driverkit-qcow2-architecture.md#13-mount-trigger).
+
 ## Unmount
 
 ```sh
