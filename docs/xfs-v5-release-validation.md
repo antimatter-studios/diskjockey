@@ -227,7 +227,9 @@ unlinks. It unmounts, detaches, reattaches and mounts read-only before verifying
 the fixed payload hash and absence of the unlinked file. It checks again after
 writes and requires the Linux oracle to confirm the same persisted contents.
 Both read-only cases must refuse writes with `EROFS`/`ENOTSUP`, retain all seed
-contents across remount, and preserve the whole image. The job compares the
+contents across remount, and preserve the whole image. The per-case
+`write-probe.json` retains the attempted path, actual errno and diagnostic,
+including on an unexpected error such as `EACCES`. The job compares the
 post-run image against the original fixture with `cmp` for both read-only
 rows and both refusal rows, retains the command result, and checks the final
 SHA-256 against the digest taken before processing the copy. Checks always
@@ -261,3 +263,29 @@ mount and check/repair callbacks. A signed run with the approved release
 receipt, reviewed corruption and feature fixtures, and driver oracle adapter
 must establish which rows pass before the release support documentation can
 record the measured results.
+
+## Evidence for the XFS tracking items in #618
+
+The tracking audit found these closures and their implementation evidence.
+The current XFS lockfile resolves `dj-xfs-bundle` 0.0.0 and `rust-fs-xfs`
+0.14.2. These are checkout versions. The signed release run records the
+versions and archive digest from the build it actually tested.
+
+| Item | Closure evidence |
+|---|---|
+| #320, bounded block writes and flushes | The device bridge and its tests shipped in [#329](https://github.com/antimatter-studios/diskjockey/pull/329). |
+| #321, writable-mount policy | The policy and its approval/refusal tests shipped in [#332](https://github.com/antimatter-studios/diskjockey/pull/332). |
+| #322, writes and truncation | The writable callback-device mount, flush and growth tests shipped in [#345](https://github.com/antimatter-studios/diskjockey/pull/345). Signed mount and remount evidence still belongs to the release matrix. |
+| #323, namespace and metadata | The create, remove, rename and link mappings for #326 and #327 shipped in [#358](https://github.com/antimatter-studios/diskjockey/pull/358). Attribute and xattr mappings for #328 shipped in [#359](https://github.com/antimatter-studios/diskjockey/pull/359). |
+| #324, check and repair | Check reporting shipped in [#366](https://github.com/antimatter-studios/diskjockey/pull/366). Device repair and its result tests shipped in [#391](https://github.com/antimatter-studios/diskjockey/pull/391). |
+| #325, signed release validation | The issue was closed as superseded by #618. The original implementation and its pending release inputs are recorded in [the issue discussion](https://github.com/antimatter-studios/diskjockey/issues/325#issuecomment-6044154279). |
+| #352, item paths after rename | The held-item rename fix and its tests shipped in [#364](https://github.com/antimatter-studios/diskjockey/pull/364). |
+| #353, large resource forks | The AppleDouble handling and its tests shipped in [#374](https://github.com/antimatter-studios/diskjockey/pull/374). |
+| #354, open-unlink and read-only mounts | Open-unlink emulation shipped in [#363](https://github.com/antimatter-studios/diskjockey/pull/363). The read-only mount request shipped in [#382](https://github.com/antimatter-studios/diskjockey/pull/382). |
+| #355, mutation oracle in CI | The three-job oracle shipped in [#376](https://github.com/antimatter-studios/diskjockey/pull/376) and passed the [Linux image, macOS FSKit volume and Linux verification jobs](https://github.com/antimatter-studios/diskjockey/actions/runs/38550751066). |
+
+The driver findings are tracked and closed in rust-fs-xfs for
+[symlink creation](https://github.com/antimatter-studios/rust-fs-xfs/issues/462),
+[full-volume errno](https://github.com/antimatter-studios/rust-fs-xfs/issues/463),
+[volume label changes](https://github.com/antimatter-studios/rust-fs-xfs/issues/464)
+and [nanosecond timestamps](https://github.com/antimatter-studios/rust-fs-xfs/issues/465).

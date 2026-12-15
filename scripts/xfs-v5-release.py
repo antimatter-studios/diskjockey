@@ -325,12 +325,21 @@ class Job:
                         if case["mode"] == "rw":
                             expected_files.update(write_workload(mountpoint))
                         else:
+                            probe = mountpoint / "dj-release-probe"
                             try:
-                                with (mountpoint / "dj-release-probe").open(
-                                    "xb"
-                                ) as stream:
+                                with probe.open("xb") as stream:
                                     stream.write(b"must refuse")
                             except OSError as error:
+                                (directory / "write-probe.json").write_text(
+                                    json.dumps(
+                                        {
+                                            "path": probe.name,
+                                            "errno": error.errno,
+                                            "error": error.strerror,
+                                        },
+                                        indent=2,
+                                    )
+                                )
                                 if not write_denied(error):
                                     raise
                             else:

@@ -390,6 +390,38 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(result["before_sha256"], result["after_sha256"])
             self.assertEqual(self.image_comparison(case_id)["exit"], 0)
 
+    def test_read_only_write_probe_retains_the_actual_errno(self):
+        import errno
+
+        for case_id, error in (
+            ("ro-request", OSError(errno.EROFS, "read-only")),
+            ("ro-resource", OSError(errno.EACCES, "permission denied")),
+        ):
+            with self.subTest(case=case_id):
+                job, case = self.fake_job(case_id=case_id)
+                original_open = Path.open
+
+                def denied_open(path, *args, **kwargs):
+                    if path.name == "dj-release-probe":
+                        raise error
+                    return original_open(path, *args, **kwargs)
+
+                with patch.object(Path, "open", denied_open):
+                    if error.errno == errno.EROFS:
+                        job.case(case, "/test/oracle")
+                    else:
+                        with self.assertRaises(PermissionError):
+                            job.case(case, "/test/oracle")
+
+                directory = self.root / case_id
+                probe = json.loads((directory / "write-probe.json").read_text())
+                self.assertEqual(probe["path"], "dj-release-probe")
+                self.assertEqual(probe["errno"], error.errno)
+                self.assertEqual(probe["error"], error.strerror)
+                self.assertEqual(
+                    (directory / "result.json").exists(), error.errno == errno.EROFS
+                )
+
     def test_read_only_case_cannot_pass_when_write_succeeds(self):
         job, case = self.fake_job(case_id="ro-request")
         with self.assertRaisesRegex(ValueError, "accepted a write"):
