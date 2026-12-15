@@ -27,6 +27,6 @@ check_names "build scripts and bundle manifests" '\bam-(fs-|img-|disk-|partition
 check_names "bundle lockfiles" '^name = "am-' rust-bundles/*/Cargo.lock
 
 if (( fails == 0 )); then
-    echo "current-crate-names.sh: all checks passed"
+    echo "current-crate-names: all checks passed"
 fi
 exit $(( fails > 0 ))
