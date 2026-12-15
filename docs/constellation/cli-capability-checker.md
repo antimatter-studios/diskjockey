@@ -68,6 +68,24 @@ For a persistent installation, use
 existing destination and writes `NEW_DIR/releases.tsv` plus `NEW_DIR/bin`.
 `--pins FILE` selects an alternate pins file for installer guards.
 
+## Running a published table
+
+Run `bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images DIR`
+to check all 84 cells. Prepare each independent seed in its own build
+directory, then copy its `<filesystem>.img` and the shared `payload.bin`
+into `DIR`. Published mode validates the seven filesystem rows and all
+12 `0@tag` or `3@tag` cells per row against `SIBLING_PINS.txt` before
+downloading anything. It always installs all seven attested releases.
+
+The checker uses `/data.bin` for stat, removal, truncate, positioned write,
+xattrs and stream enumeration. It lists the root recursively, removes
+`/empty`, renames `/mv-src.txt` to `/moved.txt`, creates a hard link to
+`/link-target.txt` and a relative symbolic link to `data.bin`, and creates
+`/empty/new/child` with its parent. Truncate uses 4096 bytes, write reads
+`payload.bin` at file offset 1, and xattr reads `user.capability`.
+Each invocation gets its own fresh image copy and uses the existing
+exit-status, JSON refusal and byte-comparison checks.
+
 ## The ext4 seed
 
 `bash scripts/ext4-capability-fixture.sh --dest NEW_DIR` builds `ext4.img`
