@@ -61,5 +61,5 @@ else
     fail "harness guest jobs must select QEMU"
 fi
 
-[ "$fails" -ne 0 ] || printf '%s: all checks passed\n' "${0##*/}"
+[ "$fails" -ne 0 ] || echo 'guest-qemu-engine: all checks passed'
 exit $(( fails > 0 ))
