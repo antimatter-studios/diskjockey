@@ -87,6 +87,22 @@ For `fs.bcachefs`, the `ls --recursive` cell invokes `tree /`.
 Each invocation gets its own fresh image copy and uses the existing
 exit-status, JSON refusal and byte-comparison checks.
 
+### CLI pipe workflow
+
+The advisory CLI pipe workflow's Linux x86_64 capability job builds a fresh
+seed for each of the seven drivers before replay. Six seeds use reference
+tools on the Ubuntu runner. The bcachefs seed uses bcachefs-tools 1.39.7
+in the pinned harness's disposable Debian 13 guest. The guest verifies it
+with userspace fsck and a read-only kernel mount before exporting it to the
+runner. The job fails when a required builder or kernel module is
+unavailable.
+
+Replay uses the executor's 200-line and 30,000-byte output ceiling and
+keeps `tmp/logs/` as an artifact, including fixture and replay diagnostics
+on failure. This ceiling is provisional until a complete released-tool run
+passes. The job fails if the published TSV is missing or incomplete.
+The existing macOS and Linux pipe jobs run independently of the replay.
+
 ## Measuring a candidate table
 
 Run `bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
