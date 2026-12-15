@@ -31,7 +31,7 @@ name: XFS mutations
 # volume or what builds it, so it cannot be required: a required check that
 # never reports is a permanent block (.github-guard declares all three jobs
 # advisory). The daily run catches what changes elsewhere -- DiskJockeyLibrary,
-# the macOS image's toolchain, the guest's box.
+# the macOS image's toolchain, the guest's base disk.
 
 on:
   pull_request:
@@ -80,6 +80,8 @@ jobs:
     # x86_64, where GitHub's runners have KVM; the arm64 ones have none.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      FLTH_ENGINE: qemu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -89,16 +91,14 @@ jobs:
           git clone --quiet --depth 1 --branch "$ref" \
             https://github.com/antimatter-studios/fs-linux-test-harness.git ../fs-linux-test-harness
 
-      - name: KVM, QEMU and Vagrant
-        id: vm-host
-        timeout-minutes: 10
-        run: ../fs-linux-test-harness/scripts/ci-setup-linux.sh
+      - name: Install the harness's virtiofsd
+        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@98470534972c7b3e01bd81723bb89a0912acfa0a # v0.15.0
 
-      - name: Cache the Vagrant box
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.vagrant.d/boxes
-          key: ${{ steps.vm-host.outputs.box-cache-key }}
+      - name: Set up KVM and QEMU
+        timeout-minutes: 10
+        run: |
+          echo "Harness engine: $FLTH_ENGINE"
+          ../fs-linux-test-harness/scripts/ci-setup-linux.sh
 
       # THE EVIDENCE, NOT THE CLAIM: a step that reached for the runner's
       # xfsprogs would be answered by a different version than the guest's.
@@ -213,6 +213,8 @@ jobs:
     needs: native
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      FLTH_ENGINE: qemu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -222,16 +224,14 @@ jobs:
           git clone --quiet --depth 1 --branch "$ref" \
             https://github.com/antimatter-studios/fs-linux-test-harness.git ../fs-linux-test-harness
 
-      - name: KVM, QEMU and Vagrant
-        id: vm-host
-        timeout-minutes: 10
-        run: ../fs-linux-test-harness/scripts/ci-setup-linux.sh
+      - name: Install the harness's virtiofsd
+        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@98470534972c7b3e01bd81723bb89a0912acfa0a # v0.15.0
 
-      - name: Cache the Vagrant box
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.vagrant.d/boxes
-          key: ${{ steps.vm-host.outputs.box-cache-key }}
+      - name: Set up KVM and QEMU
+        timeout-minutes: 10
+        run: |
+          echo "Harness engine: $FLTH_ENGINE"
+          ../fs-linux-test-harness/scripts/ci-setup-linux.sh
 
       - name: Make the runner's own xfsprogs unusable
         run: |
