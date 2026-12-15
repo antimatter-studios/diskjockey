@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The host-side reader ABI must compile before its CI fixture oracle runs.
+# Compile the host-side reader ABI and compare decoded images to CLI oracles.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fails=0
@@ -13,5 +13,9 @@ for language in c c++; do
         fails=$((fails + 1))
     fi
 done
+if ! bash "$ROOT/scripts/agent-vhdx-oracle.sh"; then
+    printf 'FAIL  VHDX fixture oracle failed\n'
+    fails=$((fails + 1))
+fi
 [ "$fails" -ne 0 ] || echo 'agent-vhdx-reader: all checks passed'
 exit "$((fails > 0))"

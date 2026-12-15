@@ -142,9 +142,9 @@ jobs:
   # retracted -- a filter that read the wrong thing and returned a
   # screenful of plausible rows rather than an error.
   #
-  # ubuntu-latest and no toolchain: this must be cheap enough that
-  # nobody is tempted to make it conditional. It does not touch the real
-  # ledger -- each test points AM_LEDGER_DIR at a temporary directory.
+  # ubuntu-latest: this must be cheap enough that nobody is tempted to make it
+  # conditional. The VHDX oracle builds only the host reader. Ledger tests
+  # point AM_LEDGER_DIR at a temporary directory.
   #
   # The loop lives in scripts/test-scripts.sh: a non-zero exit, a script
   # that stops before its summary line and a glob under the floor each fail
@@ -170,6 +170,10 @@ jobs:
       # nobody ships.
       - name: rust-fs-core, beside this checkout
         run: git clone --quiet --depth 1 --branch v0.3.17 https://github.com/antimatter-studios/rust-fs-core.git ../rust-fs-core
+      - name: Install VHDX fixture tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-utils 7zip
       - name: Semantics the Xcode job cannot reach
         # The loop, the `<name>: all checks passed` contract and the floor
         # live in scripts/test-scripts.sh, which `chore check:scripts` runs
@@ -354,10 +358,11 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/quiet-run.sh driverkit-pending-build 100 12000 -- bash scripts/build-driverkit-pending-reads.sh
 
-      - name: Agent-side VHDX reads match QEMU
+      - name: Agent-side VHDX reads match QEMU and 7-Zip
         timeout-minutes: 5
         run: |
           brew list qemu >/dev/null 2>&1 || brew install qemu
+          brew list sevenzip >/dev/null 2>&1 || brew install sevenzip
           bash scripts/quiet-run.sh agent-vhdx 100 12000 -- bash scripts/agent-vhdx-oracle.sh
 
       - name: Agent-side qcow2 reads match QEMU
