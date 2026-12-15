@@ -143,8 +143,16 @@ Drivers says deleting the app uninstalls its system extensions; after that,
 `systemextensionsctl list` shows `terminated waiting for uninstall on reboot`
 and the `ioreg` entry is gone after the restart. Without the entitlements and
 profiles above, runtime validation is **blocked by provisioning
-prerequisites**, not passed or skipped. The shell guards check packaging,
-source membership and this document only; they cannot certify registration.
+prerequisites**, not passed or skipped.
+
+Run `scripts/driverkit-host-proof.sh --check-provisioning` on macOS before
+collecting the runtime evidence for #615. The preflight requires approval
+and an active, registered `DJVirtualDiskService`. For the refusal evidence,
+run it with approval pending or the service unloaded and retain its output
+and nonzero exit status with the host name, macOS version, app build and
+dext build. The shell guard exercises those refusals with simulated command
+output. Collect the block-node, user-client, ownership and mount results in
+separate host runs.
 
 ## Reader boundary
 
