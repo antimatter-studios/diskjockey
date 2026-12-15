@@ -12,6 +12,11 @@ function operation(verb, input, args) {
     argv[count] = args
 }
 
+function emit_operation(fs, op, status,    args) {
+    args = (fs, op) in driver_argv ? driver_argv[fs, op] : argv[op]
+    print "fs." fs, fs ".img", status, inputs[op], args
+}
+
 BEGIN {
     FS = OFS = "\t"
     driver_count = split("ext4 ntfs xfs btrfs bcachefs erofs squashfs", drivers, " ")
@@ -20,6 +25,8 @@ BEGIN {
     header = "filesystem"
     operation("stat", "-", "stat\t/data.bin")
     operation("ls --recursive", "-", "ls\t--recursive\t/")
+    # fs.bcachefs exposes recursive listing as the tree subcommand.
+    driver_argv["bcachefs", count] = "tree\t/"
     operation("rm", "-", "rm\t/data.bin")
     operation("rmdir", "-", "rmdir\t/empty")
     operation("mv", "-", "mv\t/mv-src.txt\t/moved.txt")
@@ -69,7 +76,7 @@ FNR == 1 {
             reject(fs " / " columns[i + 1] ": expected 0@ or 3@ followed by the pinned release")
             continue
         }
-        print "fs." fs, fs ".img", substr(cell, 1, 1), inputs[i], argv[i]
+        emit_operation(fs, i, substr(cell, 1, 1))
     }
 }
 
@@ -84,7 +91,7 @@ END {
         for (d = 1; d <= driver_count; d++) {
             fs = drivers[d]
             for (i = 1; i <= count; i++)
-                print "fs." fs, fs ".img", "?", inputs[i], argv[i]
+                emit_operation(fs, i, "?")
         }
     }
     if (mode == "render") {

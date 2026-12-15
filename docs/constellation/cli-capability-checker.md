@@ -83,6 +83,7 @@ xattrs and stream enumeration. It lists the root recursively, removes
 `/link-target.txt` and a relative symbolic link to `data.bin`, and creates
 `/empty/new/child` with its parent. Truncate uses 4096 bytes, write reads
 `payload.bin` at file offset 1, and xattr reads `user.capability`.
+For `fs.bcachefs`, the `ls --recursive` cell invokes `tree /`.
 Each invocation gets its own fresh image copy and uses the existing
 exit-status, JSON refusal and byte-comparison checks.
 
@@ -237,6 +238,17 @@ the `user` namespace. Everything is in the top-level subvolume (id 5); the
 seed has no other subvolume or snapshot. The seed is a sparse 256 MiB file
 with mkfs.btrfs's defaults for one device, and `--rootdir` keeps the staged
 files' owner, so the files belong to the CI user, not root.
+
+## The bcachefs seed
+
+Run `bash scripts/bcachefs-capability-fixture.sh --dest NEW_DIR` on Linux
+with FUSE-enabled `bcachefs-tools`, `fuse3`, `util-linux`, `acl`, and `attr`.
+The runner must be able to mount via `/dev/fuse`. The reference formatter
+imports a staged tree into a sparse 256 MiB `bcachefs.img`. The userspace
+checker (`bcachefs fsck -f -n -K`) checks the image, then a read-only reference
+FUSE mount verifies the file bytes, empty directory, hard link, symlink, and
+`user.capability=seed` attribute. The image and `payload.bin` are published
+after the reference mount is unmounted. This fixture has no named streams.
 
 ## The erofs seed
 
