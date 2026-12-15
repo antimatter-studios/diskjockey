@@ -202,7 +202,10 @@ unlinks. It unmounts, detaches, reattaches and mounts read-only before verifying
 the fixed payload hash and absence of the unlinked file. It checks again after
 writes and requires the Linux oracle to confirm the same persisted contents.
 Both read-only cases must refuse writes with `EROFS`/`ENOTSUP`, retain all seed
-contents across remount, and preserve the whole image SHA-256. Checks always
+contents across remount, and preserve the whole image. The job compares the
+post-run image against the original fixture with `cmp` for both read-only
+rows and both refusal rows, retains the command result, and checks the final
+SHA-256 against the digest taken before processing the copy. Checks always
 preserve image bytes. Clean repairs and refused repairs preserve bytes; the
 known repairable fixture must change and then be independently clean.
 
