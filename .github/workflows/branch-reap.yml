@@ -18,6 +18,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    uses: antimatter-studios/rust-fs-core/.github/workflows/branch-reap.yml@eb057d1ba40ddfd78007660ea58ecd24181627bd # v0.5.1
+    uses: antimatter-studios/rust-fs-core/.github/workflows/branch-reap.yml@8363514b6564b271cd72a6c845c91e2e62f7e6d4 # v0.5.2
     with:
       core-ref: v0.3.10
