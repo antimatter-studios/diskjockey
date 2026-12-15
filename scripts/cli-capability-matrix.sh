@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Execute capability rows against prepared images (#401, part of #387).
-# --install uses the exact attested releases from SIBLING_PINS.txt (#488).
-# Independent fixture construction remains under #402.
+# Execute capability rows against prepared images. Published tables always
+# use the exact attested releases from SIBLING_PINS.txt.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
     echo 'usage: scripts/cli-capability-matrix.sh --matrix FILE --images DIR [--install] [--verbose]' >&2
+    echo '       scripts/cli-capability-matrix.sh --published FILE --images DIR [--verbose]' >&2
     exit 2
 }
 fails=0
@@ -47,16 +47,24 @@ missing_image() {
 }
 
 run_all() {
-    local matrix="$1" images="$2" install="${3:-0}" work line number=0 rows=0 ran=0 rc input image before out err prior
+    local matrix="$1" images="$2" install="${3:-0}" mode="${4:-rows}"
+    local work pins tool line number=0 rows=0 ran=0 rc input image before out err prior
     local -a fields
-    [ -f "$matrix" ] || { fail "missing matrix $matrix; provide --matrix FILE"; return 1; }
+    [ -f "$matrix" ] || { fail "missing matrix $matrix"; return 1; }
     [ -d "$images" ] || { fail "missing image directory $images; build the independent fixtures (#402)"; return 1; }
     command -v jq >/dev/null 2>&1 || { fail 'missing jq; install jq to validate shared JSON errors'; return 1; }
     WORK="$(mktemp -d)" || return 1
     work="$WORK"
     # The directory is owned by this invocation and contains only its copies.
     trap 'rm -rf "$WORK"' EXIT
-    cp "$matrix" "$work/matrix.tsv" || return 1
+    pins="$ROOT/SIBLING_PINS.txt"
+    if [ "$mode" = published ]; then
+        cp "$pins" "$work/pins.txt" && cp "$matrix" "$work/published.tsv" || return 1
+        pins="$work/pins.txt"
+        awk -f "$ROOT/scripts/cli-capability-rows.awk" "$pins" "$work/published.tsv" > "$work/matrix.tsv" || return 1
+    else
+        cp "$matrix" "$work/matrix.tsv" || return 1
+    fi
     IFS= read -r line < "$work/matrix.tsv" || [ -n "$line" ] || { fail 'empty matrix'; return 1; }
     [ "$line" = $'tool\tfixture\texit\tstdin\targv...' ] \
         || { fail 'matrix header must be tool<TAB>fixture<TAB>exit<TAB>stdin<TAB>argv...'; return 1; }
@@ -88,7 +96,7 @@ run_all() {
     [ "$fails" = 0 ] || return 1
 
     if [ "$install" = 1 ]; then
-        bash "$ROOT/scripts/install-cli-capabilities.sh" --dest "$work/tools" || return 1
+        bash "$ROOT/scripts/install-cli-capabilities.sh" --dest "$work/tools" --pins "$pins" || return 1
         export PATH="$work/tools/bin:$PATH"
         # The private installation is removed on exit; retain its exact
         # release identities and digests in the capability run's log.
@@ -108,8 +116,10 @@ run_all() {
         fi
         input=/dev/null
         [ "${fields[3]}" = - ] || input="$images/${fields[3]}"
+        tool="${fields[0]}"
+        [ "$install" != 1 ] || tool="$work/tools/bin/$tool"
         rc=0
-        "${fields[0]}" "$image" "${fields[@]:4}" < "$input" > "$out" 2> "$err" || rc=$?
+        "$tool" "$image" "${fields[@]:4}" < "$input" > "$out" 2> "$err" || rc=$?
         ran=$((ran + 1))
         prior="$fails"
         if [ "$rc" != "${fields[2]}" ]; then
@@ -139,20 +149,33 @@ if [ "${1:-}" = --run-all ]; then
     run_all "$2" "$3" "${4:-0}"
     exit $?
 fi
-matrix='' images='' install=0 verbose=()
+if [ "${1:-}" = --run-published ]; then
+    [ "$#" = 3 ] || usage
+    run_all "$2" "$3" 1 published
+    exit $?
+fi
+matrix='' published='' images='' install=0 verbose=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --matrix) [ "$#" -ge 2 ] || usage; matrix="$2"; shift 2 ;;
+        --published) [ "$#" -ge 2 ] || usage; published="$2"; shift 2 ;;
         --images) [ "$#" -ge 2 ] || usage; images="$2"; shift 2 ;;
         --install) install=1; shift ;;
         --verbose) verbose=(--verbose); shift ;;
         *) usage ;;
     esac
 done
-[ -n "$matrix" ] && [ -n "$images" ] || usage
+[ -n "$images" ] || usage
+if [ -n "$published" ]; then
+    [ -z "$matrix" ] || usage
+    runner=(--run-published "$published" "$images")
+else
+    [ -n "$matrix" ] || usage
+    runner=(--run-all "$matrix" "$images" "$install")
+fi
 # Initial ceiling: 84 driver/operation cells plus preflight diagnostics.
 # The workflow integration (#403) will record its released-tool measurement.
 rc=0
 "$ROOT/scripts/quiet-run.sh" ${verbose[@]+"${verbose[@]}"} cli-capability-matrix 200 30000 -- \
-    bash "$ROOT/scripts/cli-capability-matrix.sh" --run-all "$matrix" "$images" "$install" || rc=$?
+    bash "$ROOT/scripts/cli-capability-matrix.sh" "${runner[@]}" || rc=$?
 exit "$rc"
