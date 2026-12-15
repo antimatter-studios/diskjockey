@@ -201,6 +201,40 @@ cp "$ROOT/SIBLING_PINS.txt" "$sandbox/duplicate-pins"
 printf 'rust-fs-ext4 v99.0.0\n' >> "$sandbox/duplicate-pins"
 STUB_PINS="$sandbox/duplicate-pins"; install_case duplicate-pin 1 'SIBLING_PINS'
 STUB_PINS="$ROOT/SIBLING_PINS.txt"
+
+# A missing reference builder must stop fixture preparation and the missing
+# seed must stop the installed matrix before release download or execution.
+mkdir "$sandbox/no-builders"
+while read -r driver builder package; do
+    fixture_task="scripts/$driver-capability-fixture.sh --dest NEW_DIR"
+    dest="$sandbox/without-$driver"
+    rc=0
+    PATH="$sandbox/no-builders" "$BASH" "$ROOT/scripts/$driver-capability-fixture.sh" --dest "$dest" \
+        > "$sandbox/builder.out" 2>&1 || rc=$?
+    if [ "$rc" = 1 ] && [ ! -e "$dest" ] \
+        && grep -qF "missing $builder; install $package (apt-get install $package)" "$sandbox/builder.out"; then
+        ok "$driver refuses a missing builder and names its installation command"
+    else fail "$driver missing-builder check exited $rc: $(head -2 "$sandbox/builder.out")"; fi
+
+    header
+    printf 'fs.%s\t%s.img\t0\t-\tstat\t/data.bin\n' "$driver" "$driver" >> "$matrix"
+    : > "$STUB_LOG"
+    rc=0
+    QUIET_LOG_DIR="$sandbox/log-$driver-missing-seed" bash "$SCRIPT" --matrix "$matrix" \
+        --images "$sandbox/images" --install > "$sandbox/missing-seed.out" 2>&1 || rc=$?
+    if [ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] && [ ! -e "$STUB_EXEC" ] \
+        && grep -qF "$fixture_task" "$sandbox/log-$driver-missing-seed/cli-capability-matrix.log"; then
+        ok "$driver missing seed names its builder before any release activity"
+    else fail "$driver missing seed did not stop with the builder command"; fi
+done <<'BUILDERS'
+ext4 mke2fs e2fsprogs
+ntfs mkntfs ntfs-3g
+xfs mkfs.xfs xfsprogs
+btrfs mkfs.btrfs btrfs-progs
+erofs mkfs.erofs erofs-utils
+squashfs mksquashfs squashfs-tools
+BUILDERS
+
 header; row fs.ext4 0 ok
 rc=0
 QUIET_LOG_DIR="$sandbox/installed-run" bash "$SCRIPT" --matrix "$matrix" \
