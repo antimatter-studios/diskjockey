@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 #
 # check-bundle-floors.sh — refuse a committed bundle lockfile that resolves
-# am-fs-core, or an image-container crate, below the minimum this project has
+# rust-fs-core, or an image-container crate, below the minimum this project has
 # actually verified.
 #
 # WHY THIS EXISTS RATHER THAN RELYING ON the guards' pre-commit rust-deps-pinned.
 # That hook's `cargo metadata --locked` check (part 4) asks "is this lockfile
 # still valid against these manifests" -- it passes as long as the LOCKED
-# am-fs-core version still satisfies whatever the LOCKED am-fs-btrfs (etc.)
-# happened to require when IT was published. A bundle can sit on am-fs-core
-# 0.2.2 indefinitely and that check stays green, because 0.2.2 was a valid
-# resolution the day the lock was written and nothing forces it to move
-# forward. Six bundles did exactly that for eight releases, missing a
-# silent-wrong-bytes fix in 0.2.5, until Greptile caught it on #77 and it
-# still wasn't fixed at review time. See diskjockey#90.
+# rust-fs-core version still satisfies whatever the LOCKED rust-fs-btrfs
+# (etc.) required when published. Before the rename, six bundles stayed
+# on core 0.2.2 for eight releases because it was a valid resolution when
+# locked. The check stayed green while they missed a silent-wrong-bytes
+# fix in 0.2.5. Greptile caught this on #77. See diskjockey#90.
 #
 # So this asks a different, narrower question: not "is the lock internally
 # consistent" but "does it name a version we have actually decided is the
@@ -33,11 +31,10 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Bumped by hand, one line per crate: the crate, its floor, and why.
 #
-# am-fs-core 0.2.10 is the release fixing the silent-wrong-bytes GPT slice
-# defect from diskjockey#90 (am-fs-core CHANGELOG 0.2.5) plus three further
-# correctness fixes (0.2.8, 0.2.9, and the pre-0.2.10 Unreleased
-# oversize-slice fix) that shipped between the version these bundles had
-# been stuck on and this one.
+# Before the rename to rust-fs-core, core 0.2.10 included the GPT slice fix
+# for silent wrong bytes from diskjockey#90 (core CHANGELOG 0.2.5). It also
+# included the fixes from 0.2.8 and 0.2.9 and the oversize-slice fix from
+# the pre-0.2.10 Unreleased section.
 #
 # rust-fs-core 0.3.17 (#587). Not a fix: a floor recording that every bundle
 # and the agent's image reader now resolve ONE core. The bundles had drifted
@@ -59,20 +56,17 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # shape #90 was, so they have floors too. Their 0.6.1 / 0.5.1 releases carry
 # no library change over the 0.6.0 / 0.5.0 floors below -- CI, docs and the
 # release tooling only -- so the floors are unchanged and the manifests name
-# the newer versions anyway:
-#   am-img-vmdk 0.4.0  concurrent writes lost data while reporting success; a
-#                      zeroed grain read as the descriptor; the grain-table
-#                      cache was keyed by slot, not table.
-#   am-img-vhdx 0.4.0  a log format it could not parse was replayed, and an
-#                      unknown Required region was not refused.
-#   am-img-qcow2 0.5.0 allocating a cluster wrote past the device's end
-#                      instead of asking it for room.
-#   am-img-vhd 0.4.0   create_fixed's size agrees with its CHS geometry. No
-#                      read-path fix; the floor is what the bundles moved to.
-# THE CRATES WERE RENAMED on 2026-10-06 (docs/constellation/naming-discussion.md):
-# each am-* crate above is published as rust-* now, at the next minor version,
-# and the first rust-* release of each carries every fix named here. So the
-# floors below are those first releases, under the new names.
+# the newer versions anyway. These fixes shipped before the crate rename:
+#   VMDK  0.4.0  Concurrent writes lost data while reporting success. A
+#                zeroed grain read as the descriptor. The grain-table
+#                cache used the slot alone as its key.
+#   VHDX  0.4.0  The reader replayed an unparseable log format and accepted
+#                an unknown Required region.
+#   QCOW2 0.5.0  Allocating a cluster wrote past the device's end.
+#   VHD   0.4.0  create_fixed's size agrees with its CHS geometry. The
+#                bundles moved to this release for the write-path fix.
+# The first releases under the rust-* names carried these fixes when the
+# crates were renamed on 2026-10-06 (docs/constellation/naming-discussion.md).
 FLOORS=(
     "rust-fs-core 0.3.17"
     "rust-img-qcow2 0.6.0"
