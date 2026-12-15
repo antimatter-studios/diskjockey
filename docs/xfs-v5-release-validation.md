@@ -175,7 +175,15 @@ job. Report actual feature flags and reads, never copy expected JSON into a
 report. Transport adapters need the same review as the fixture artifacts.
 For SSH, use `BatchMode=yes`, `IdentitiesOnly=yes` and the named agent key on
 every hop. Use the existing driver oracle transport; no new SSH config entries.
-The job checks that the oracle leaves the local evidence image unchanged.
+The job checks that each invocation leaves the local evidence image unchanged.
+For the repairable row it invokes the same adapter before repair to confirm
+corruption (with an empty file map), then after repair and before mounting to
+confirm a clean filesystem and the independent seed hashes. The final
+invocation also checks the workload contents after remount. The two
+intermediate invocations retain separate expectations, reports and adapter
+logs under `repairable/before-repair/` and `repairable/after-repair/`.
+Each validated `oracle-report.json` records the SHA-256 of the image that the
+adapter inspected, so the clean verdict can be tied to the repair itself.
 
 ## Execute and retain evidence
 

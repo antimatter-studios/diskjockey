@@ -244,6 +244,19 @@ class Job:
         finally:
             self.command(["sudo", "-n", "/sbin/umount", mountpoint])
 
+    def verify_with_oracle(self, oracle, image, directory, image_sha, expectation):
+        directory.mkdir(exist_ok=True)
+        expected_path = directory / "oracle-expectation.json"
+        expected_path.write_text(json.dumps(expectation, indent=2))
+        report = json.loads(self.command([oracle, image, expected_path, directory]))
+        validate_oracle(report, **expectation)
+        if digest(image) != image_sha:
+            raise ValueError("independent oracle modified the evidence image")
+        (directory / "oracle-report.json").write_text(
+            json.dumps({"image_sha256": image_sha, "report": report}, indent=2)
+        )
+        return report
+
     def case(self, case, oracle):
         directory = self.evidence / case["id"]
         directory.mkdir()
@@ -259,6 +272,14 @@ class Job:
             )
         if digest(image) != before:
             raise ValueError("read-only check changed image bytes")
+        if case["id"] == "repairable":
+            self.verify_with_oracle(
+                oracle,
+                image,
+                directory / "before-repair",
+                before,
+                {"features": case["features"], "files": {}, "verdict": "corrupt"},
+            )
         with self.attached(image) as device:
             self.command(
                 ["sudo", "-n", "/sbin/fsck_fskit", "-t", "fsxfs", "-y", device],
@@ -279,6 +300,18 @@ class Job:
                 )
             if digest(image) != after_repair:
                 raise ValueError("post-repair check changed image bytes")
+        if case["id"] == "repairable":
+            self.verify_with_oracle(
+                oracle,
+                image,
+                directory / "after-repair",
+                after_repair,
+                {
+                    "features": case["features"],
+                    "files": expected_files,
+                    "verdict": "clean",
+                },
+            )
         mountpoint = directory / "mount"
         mountpoint.mkdir()
         if case["id"] != "unrepairable":
@@ -328,12 +361,7 @@ class Job:
             if case["id"] == "unrepairable"
             else "clean",
         }
-        expected_path = directory / "oracle-expectation.json"
-        expected_path.write_text(json.dumps(expectation, indent=2))
-        report = json.loads(self.command([oracle, image, expected_path, directory]))
-        validate_oracle(report, **expectation)
-        if digest(image) != after:
-            raise ValueError("independent oracle modified the evidence image")
+        report = self.verify_with_oracle(oracle, image, directory, after, expectation)
         (directory / "result.json").write_text(
             json.dumps(
                 {

@@ -414,6 +414,66 @@ class MatrixTests(unittest.TestCase):
             if case_id != "repairable":
                 self.assertEqual(self.image_comparison(case_id)["exit"], 0)
 
+    def test_repair_evidence_brackets_the_repair_before_the_mount(self):
+        job, case = self.fake_job(case_id="repairable")
+        command = job.command
+        mount = job.mounted
+        calls = []
+
+        def record(args, expected=None):
+            if args[0] == "/test/oracle":
+                calls.append(args[3].name)
+            elif "-y" in args:
+                calls.append("repair")
+            return command(args, expected)
+
+        def record_mount(*args):
+            calls.append("mount")
+            return mount(*args)
+
+        with (
+            patch.object(job, "command", side_effect=record),
+            patch.object(job, "mounted", side_effect=record_mount),
+        ):
+            job.case(case, "/test/oracle")
+
+        self.assertEqual(
+            calls,
+            ["before-repair", "repair", "after-repair", "mount", "mount", "repairable"],
+        )
+        directory = self.root / "repairable"
+        result = json.loads((directory / "result.json").read_text())
+        before = json.loads((directory / "before-repair/oracle-report.json").read_text())
+        after = json.loads((directory / "after-repair/oracle-report.json").read_text())
+        self.assertEqual(before["image_sha256"], result["before_sha256"])
+        self.assertEqual(before["report"]["verdict"], "corrupt")
+        self.assertEqual(before["report"]["files"], {})
+        self.assertEqual(after["image_sha256"], result["after_repair_sha256"])
+        self.assertEqual(after["report"]["verdict"], "clean")
+        self.assertEqual(after["report"]["files"], case["files"])
+        self.assertNotEqual(before["image_sha256"], after["image_sha256"])
+
+    def test_oracle_disagreement_after_repair_stops_before_mount(self):
+        job, case = self.fake_job(case_id="repairable")
+        command = job.command
+
+        def still_corrupt(args, expected=None):
+            output = command(args, expected)
+            if args[0] == "/test/oracle" and args[3].name == "after-repair":
+                report = json.loads(output)
+                report["verdict"] = "corrupt"
+                return json.dumps(report).encode()
+            return output
+
+        with (
+            patch.object(job, "command", side_effect=still_corrupt),
+            patch.object(job, "mounted", wraps=job.mounted) as mounted,
+            self.assertRaisesRegex(ValueError, "Linux oracle disagrees"),
+        ):
+            job.case(case, "/test/oracle")
+        mounted.assert_not_called()
+        self.assertFalse((self.root / "repairable/result.json").exists())
+
     def test_changed_unsupported_image_fails_comparison(self):
         case_id = "unsupported"
         job, case = self.fake_job(case_id=case_id, mutate_mount=True)
