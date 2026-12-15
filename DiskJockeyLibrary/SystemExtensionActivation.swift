@@ -27,8 +27,8 @@ public enum SystemExtensionActivationState: Equatable, Sendable {
     case activated
     /// `didFinishWithResult(.willCompleteAfterReboot)`.
     case activatedAfterRestart
-    /// `didFailWithError`, carrying the `OSSystemExtensionError` code.
-    case failed(code: Int)
+    /// `didFailWithError`, carrying the error code and localized description.
+    case failed(code: Int, description: String? = nil)
 
     public var isTerminal: Bool {
         switch self {
@@ -43,7 +43,7 @@ public enum SystemExtensionActivationEvent: Equatable, Sendable {
     case needsUserApproval
     case completed
     case willCompleteAfterReboot
-    case failed(code: Int)
+    case failed(code: Int, description: String? = nil)
 }
 
 /// The answer to `actionForReplacingExtension(_:withExtension:)`.
@@ -105,8 +105,8 @@ public struct SystemExtensionActivation: Sendable {
             state = .activated
         case (_, .willCompleteAfterReboot):
             state = .activatedAfterRestart
-        case (_, .failed(let code)):
-            state = .failed(code: code)
+        case (_, .failed(let code, let description)):
+            state = .failed(code: code, description: description)
         }
     }
 

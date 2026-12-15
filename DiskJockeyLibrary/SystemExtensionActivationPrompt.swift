@@ -45,9 +45,13 @@ public struct SystemExtensionActivationPrompt: Equatable, Sendable {
             title = "Restart to finish installing"
             message = "The DiskJockey virtual disk finishes installing after a restart. Restart the Mac, then mount the image again."
             action = nil
-        case .failed(let code):
+        case .failed(let code, let description):
             title = "The virtual disk could not be activated"
-            message = "The DiskJockey virtual disk could not be activated: \(Self.reason(code: code)) (OSSystemExtensionError \(code))."
+            if let description {
+                message = "The DiskJockey virtual disk could not be activated (OSSystemExtensionError \(code)). \(description)"
+            } else {
+                message = "The DiskJockey virtual disk could not be activated: \(Self.reason(code: code)) (OSSystemExtensionError \(code))."
+            }
             action = .retry
         }
     }
