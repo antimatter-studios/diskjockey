@@ -86,6 +86,21 @@ xattrs and stream enumeration. It lists the root recursively, removes
 Each invocation gets its own fresh image copy and uses the existing
 exit-status, JSON refusal and byte-comparison checks.
 
+## Measuring a candidate table
+
+Run `bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
+with the same independently prepared images and payload. The executor uses
+the same 84 operations as published-table replay and verifies the attestation
+of each pinned release before running any driver. It records an observed
+exit 0 or a validated refusal (exit 3) with the pinned tag. The log retains
+the release provenance and the outcome of each attempted invocation.
+
+A missing fixture, a usage error or a failed refusal check leaves the
+affected cells empty and fails the run. The output includes all seven rows,
+so the empty cells show exactly which measurements still need evidence.
+Publish the candidate at `docs/constellation/cli-capability-matrix.tsv` after
+the measurement command succeeds.
+
 ## The ext4 seed
 
 `bash scripts/ext4-capability-fixture.sh --dest NEW_DIR` builds `ext4.img`
@@ -303,6 +318,4 @@ files belong to the CI user, not root.
 This is the execution layer of #387 (#401) and its verified release
 installation layer (#488, part of #402). Independent fixture builders are
 tracked in #489–#495, and the measured seven-driver capability TSV in #496.
-#403 owns CLI pipe workflow coverage and the measured output budget. Until
-those follow-ups land, this checker does not establish that any released
-driver implements a particular verb.
+#403 owns CLI pipe workflow coverage and the measured output budget.

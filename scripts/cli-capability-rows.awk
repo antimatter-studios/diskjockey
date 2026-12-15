@@ -1,5 +1,6 @@
-# Validate a published capability table against SIBLING_PINS.txt and expand
-# its cells into literal executor rows. Usage: awk -f this-file PINS TABLE
+# Read SIBLING_PINS.txt and expand the standard operations into executor rows.
+# Replay reads TABLE as the second input. Measurement emits rows without
+# expected exits, then render reads successful row numbers and exits.
 function reject(message) {
     print "FAIL  " message > "/dev/stderr"
     failed = 1
@@ -30,7 +31,7 @@ BEGIN {
     operation("xattr", "-", "xattr\t/data.bin\tuser.capability")
     operation("streams", "-", "streams\t/data.bin")
     split(header, columns, FS)
-    print "tool", "fixture", "exit", "stdin", "argv..."
+    if (mode != "render") print "tool", "fixture", "exit", "stdin", "argv..."
 }
 
 FILENAME == ARGV[1] {
@@ -41,6 +42,11 @@ FILENAME == ARGV[1] {
     if (++pin_count[fs] != 1 || pin_fields != 2 || pin[2] !~ /^v[0-9]+\.[0-9]+\.[0-9]+$/)
         reject("invalid or duplicate SIBLING_PINS.txt tag for " fs)
     release[fs] = pin[2]
+    next
+}
+
+mode == "render" {
+    measured[$1] = $2
     next
 }
 
@@ -71,7 +77,27 @@ END {
     for (i = 1; i <= driver_count; i++) {
         fs = drivers[i]
         if (!(fs in release)) reject("missing SIBLING_PINS.txt tag for " fs)
-        if (!(fs in seen)) reject("missing filesystem row: " fs)
+        if (mode == "" && !(fs in seen)) reject("missing filesystem row: " fs)
     }
     if (failed) exit 1
+    if (mode == "measure") {
+        for (d = 1; d <= driver_count; d++) {
+            fs = drivers[d]
+            for (i = 1; i <= count; i++)
+                print "fs." fs, fs ".img", "?", inputs[i], argv[i]
+        }
+    }
+    if (mode == "render") {
+        print header
+        row = 1
+        for (d = 1; d <= driver_count; d++) {
+            fs = drivers[d]
+            printf "%s", fs
+            for (i = 1; i <= count; i++) {
+                row++
+                printf "\t%s", (row in measured ? measured[row] "@" release[fs] : "")
+            }
+            printf "\n"
+        }
+    }
 }
