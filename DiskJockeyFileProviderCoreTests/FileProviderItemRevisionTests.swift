@@ -65,9 +65,10 @@ final class FileProviderItemRevisionTests: XCTestCase {
 
     private func remote(size: Int64 = 10, isDirectory: Bool = false,
                         modificationTime: Int64? = 1_700_000_000,
-                        mode: UInt32? = 0o644) -> DiskJockeyFileItem {
+                        mode: UInt32? = 0o644,
+                        revision: String? = nil) -> DiskJockeyFileItem {
         DiskJockeyFileItem(name: "notes.txt", size: size, isDirectory: isDirectory,
-                           modificationTime: modificationTime, mode: mode)
+                           modificationTime: modificationTime, mode: mode, revision: revision)
     }
 
     func testAFetchBetweenAgreeingStatsMatchesTheEnumeratedVersion() {
@@ -84,6 +85,37 @@ final class FileProviderItemRevisionTests: XCTestCase {
                                    before: nil, after: remote())
         XCTAssertEqual(info.modificationTime, 1_700_000_000)
         XCTAssertEqual(info.mode, 0o644)
+    }
+
+    func testAFetchCarriesTheValidatorWhenBothStatsAgree() {
+        let version = remote(revision: "\"revision\"")
+        let info = fetchedFileInfo(name: "notes.txt", downloadedSize: 10,
+                                   before: version, after: version)
+        XCTAssertEqual(info.revision, version.revision)
+    }
+
+    func testAFetchUsesTheBackendComparisonForEquivalentValidators() {
+        let info = fetchedFileInfo(
+            name: "notes.txt", downloadedSize: 10,
+            before: remote(revision: "W/\"revision\""), after: remote(revision: "\"revision\""),
+            sameRevision: { first, second in first == "W/" + second }
+        )
+        XCTAssertEqual(info.revision, "\"revision\"")
+    }
+
+    func testAFetchCannotAdoptAValidatorSeenOnlyAfterTheDownload() {
+        let info = fetchedFileInfo(name: "notes.txt", downloadedSize: 10,
+                                   before: nil, after: remote(revision: "\"new\""))
+        XCTAssertNil(info.revision)
+        XCTAssertNil(info.modificationTime)
+    }
+
+    func testAFetchDuringASameSizeRevisionChangeCarriesNoValidator() {
+        let info = fetchedFileInfo(name: "notes.txt", downloadedSize: 10,
+                                   before: remote(revision: "\"old\""),
+                                   after: remote(revision: "\"new\""))
+        XCTAssertNil(info.revision)
+        XCTAssertNil(info.modificationTime)
     }
 
     func testAFetchDuringAnEditCarriesNoRevision() {

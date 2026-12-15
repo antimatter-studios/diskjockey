@@ -266,7 +266,8 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
                 let item = FileProviderItem(
                     info: fetchedFileInfo(name: name, downloadedSize: size,
                                           before: before?.toFileItem(),
-                                          after: after?.toFileItem()),
+                                          after: after?.toFileItem(),
+                                          sameRevision: NetworkFSDriver.sameRevision),
                     parentPath: parentPath
                 )
                 completionHandler(url, item, nil)
@@ -498,16 +499,15 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                if renamed {
-                    try direct.renameItem(from: oldPath, to: newPath)
-                }
-                if updateContents, let src = newContents {
-                    let data = try Data(contentsOf: src)
-                    try direct.writeFile(path: newPath, data: data)
-                }
-                let info = try direct.stat(path: newPath)
+                let info = try Self.mutations(using: direct).modifyItem(
+                    from: oldPath, to: newPath, baseVersion: version,
+                    renamed: renamed,
+                    readContents: updateContents ? newContents.map { url in
+                        { try Data(contentsOf: url) }
+                    } : nil
+                )
                 let parentPath = (newPath as NSString).deletingLastPathComponent
-                let resultItem = FileProviderItem(info: info.toFileItem(), parentPath: parentPath)
+                let resultItem = FileProviderItem(info: info, parentPath: parentPath)
                 completionHandler(resultItem, [], false, nil)
                 if let manager = NSFileProviderManager(for: self.domain) {
                     manager.signalEnumerator(for: item.parentItemIdentifier) { _ in }
@@ -517,7 +517,7 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
                 }
             } catch {
                 self.mlog.error("modifyItem(\(oldPath) → \(newPath)) failed: \("\(error)")")
-                if !(error is FileProviderDirectClientError) {
+                if !(error is FileProviderDirectClientError), !(error is FileProviderMutationError) {
                     emitMountError(mlog: self.mlog, op: renamed ? "rename" : "writefile",
                                    path: oldPath, error: error)
                 }
@@ -538,7 +538,7 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try direct.removeItem(path: path)
+                try Self.mutations(using: direct).deleteItem(path: path, baseVersion: version)
                 completionHandler(nil)
                 let parentPathRaw = (path as NSString).deletingLastPathComponent
                 let parentIdentifier: NSFileProviderItemIdentifier =
@@ -548,9 +548,18 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
                 if let manager = NSFileProviderManager(for: self.domain) {
                     manager.signalEnumerator(for: parentIdentifier) { _ in }
                 }
+            } catch FileProviderMutationError.conflict {
+                self.mlog.info("deleteItem(\(path)) rejected because the remote revision changed")
+                if let updated = try? direct.stat(path: path) {
+                    let parent = (path as NSString).deletingLastPathComponent
+                    let item = FileProviderItem(info: updated.toFileItem(), parentPath: parent)
+                    completionHandler(NSError.fileProviderErrorForRejectedDeletion(of: item))
+                } else {
+                    completionHandler(NSFileProviderError(.deletionRejected))
+                }
             } catch {
                 self.mlog.error("deleteItem(\(path)) failed: \("\(error)")")
-                if !(error is FileProviderDirectClientError) {
+                if !(error is FileProviderDirectClientError), !(error is FileProviderMutationError) {
                     emitMountError(mlog: self.mlog, op: "remove",
                                    path: path, error: error)
                 }
@@ -560,6 +569,17 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
         return Progress()
     }
 
+
+    private static func mutations(using direct: FileProviderDirectClient) -> FileProviderMutations {
+        FileProviderMutations(
+            stat: { try direct.stat(path: $0).toFileItem() },
+            write: { try direct.writeFile(path: $0, data: $1, revision: $2) },
+            rename: { try direct.renameItem(from: $0, to: $1, revision: $2) },
+            remove: { try direct.removeItem(path: $0, revision: $1) },
+            requiresRevision: direct.config.scheme == .webdav,
+            sameRevision: NetworkFSDriver.sameRevision
+        )
+    }
 
     // MARK: - Enumeration
 
@@ -588,6 +608,10 @@ class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFile
     /// reuse it.
     static func mapError(_ error: Error) -> Error {
         switch error {
+        case let mutation as FileProviderMutationError:
+            return NSFileProviderError(.cannotSynchronize, userInfo: [
+                NSLocalizedDescriptionKey: mutation.localizedDescription,
+            ])
         case let c as FileProviderDirectClientError:
             switch c {
             case .missingConfig, .missingPassword:

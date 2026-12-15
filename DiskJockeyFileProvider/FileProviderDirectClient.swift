@@ -199,10 +199,13 @@ final class FileProviderDirectClient {
 
     // MARK: - Write ops
 
-    func writeFile(path: String, data: Data) throws {
+    @discardableResult
+    func writeFile(path: String, data: Data, revision: String? = nil) throws -> String? {
         try ensureConnected()
         do {
-            try NetworkFSDriver.writeFile(mountID: mountID, path: path, data: data)
+            return try NetworkFSDriver.writeFile(
+                mountID: mountID, path: path, data: data, revision: revision
+            )
         } catch let e as NetworkFSDriverError {
             if case .operationFailed = e { /* data-layer, keep session */ }
             else { markDisconnected() }
@@ -223,10 +226,10 @@ final class FileProviderDirectClient {
         }
     }
 
-    func removeItem(path: String) throws {
+    func removeItem(path: String, revision: String? = nil) throws {
         try ensureConnected()
         do {
-            try NetworkFSDriver.removeItem(mountID: mountID, path: path)
+            try NetworkFSDriver.removeItem(mountID: mountID, path: path, revision: revision)
         } catch let e as NetworkFSDriverError {
             if case .operationFailed = e { /* data-layer, keep session */ }
             else { markDisconnected() }
@@ -235,10 +238,10 @@ final class FileProviderDirectClient {
         }
     }
 
-    func renameItem(from: String, to: String) throws {
+    func renameItem(from: String, to: String, revision: String? = nil) throws {
         try ensureConnected()
         do {
-            try NetworkFSDriver.renameItem(mountID: mountID, from: from, to: to)
+            try NetworkFSDriver.renameItem(mountID: mountID, from: from, to: to, revision: revision)
         } catch let e as NetworkFSDriverError {
             if case .operationFailed = e { /* data-layer, keep session */ }
             else { markDisconnected() }

@@ -100,6 +100,20 @@ class FileProviderItem: NSObject, NSFileProviderItem {
         return info.isDirectory ? nil : NSNumber(value: info.size)
     }
     var itemVersion: NSFileProviderItemVersion {
+        itemVersion(revision: info.revision)
+    }
+
+    private static let versionSchema = "v5"
+
+    static func remoteRevision(from version: NSFileProviderItemVersion) -> String? {
+        guard let content = String(data: version.contentVersion, encoding: .utf8) else { return nil }
+        let fields = content.split(separator: "\u{0}", omittingEmptySubsequences: false)
+        guard fields.count == 5, fields[0] == versionSchema,
+              fields[4].first == "r", fields[4].count > 1 else { return nil }
+        return String(fields[4].dropFirst())
+    }
+
+    func itemVersion(revision: String?) -> NSFileProviderItemVersion {
         // Bump `schemaVersion` whenever this struct's reported
         // properties change (capabilities, contentType, etc.) so
         // fileproviderd's cache treats every item's metadata as
@@ -132,12 +146,11 @@ class FileProviderItem: NSObject, NSFileProviderItem {
         // Fields are joined with NUL, which no filename can contain, so
         // a name holding the separator cannot forge another item's
         // version.
-        let schemaVersion = 5
         let kind = info.isDirectory ? "dir" : "file"
         let modificationTime = info.modificationTime.map { String($0) } ?? "?"
         let mode = info.mode.map { String($0, radix: 8) } ?? "?"
-        let revision = info.revision.map { "r" + $0 } ?? "-"
-        let content = ["v\(schemaVersion)", kind, String(info.size), modificationTime, revision]
+        let encodedRevision = revision.map { "r" + $0 } ?? "-"
+        let content = [Self.versionSchema, kind, String(info.size), modificationTime, encodedRevision]
         let metadata = content + [info.name, mode]
         return NSFileProviderItemVersion(
             contentVersion: Data(content.joined(separator: "\u{0}").utf8),
@@ -159,25 +172,36 @@ class FileProviderItem: NSObject, NSFileProviderItem {
 /// both exist, describe a file, and match the downloaded size. Otherwise
 /// the item carries no modification time, so its version cannot equal a
 /// revision the enumerator reported and fileproviderd will not mistake
-/// these bytes for that revision (diskjockey#588). When only `after`
-/// exists, a same-size edit landing during the download is not caught.
+/// these bytes for that revision (diskjockey#588). With only an `after`
+/// stat, keep the metadata fallback for backends without a validator.
 func fetchedFileInfo(name: String, downloadedSize: Int64,
                      before: DiskJockeyFileItem?,
-                     after: DiskJockeyFileItem?) -> DiskJockeyFileItem {
+                     after: DiskJockeyFileItem?,
+                     sameRevision: (String, String) -> Bool = { $0 == $1 }) -> DiskJockeyFileItem {
     let unknown = DiskJockeyFileItem(name: name, size: downloadedSize, isDirectory: false)
     guard let after = after, !after.isDirectory, after.size == downloadedSize else {
         return unknown
     }
     if let before = before {
+        let revisionsAgree: Bool
+        if let beforeRevision = before.revision, let afterRevision = after.revision {
+            revisionsAgree = sameRevision(beforeRevision, afterRevision)
+        } else {
+            revisionsAgree = before.revision == after.revision
+        }
         guard before.isDirectory == after.isDirectory,
               before.size == after.size,
               before.modificationTime == after.modificationTime,
-              before.mode == after.mode else {
+              before.mode == after.mode,
+              revisionsAgree else {
             return unknown
         }
     }
+    // A post-download validator alone could describe the next client's edit.
+    if before == nil, after.revision != nil { return unknown }
     return DiskJockeyFileItem(name: name, size: downloadedSize, isDirectory: false,
-                              modificationTime: after.modificationTime, mode: after.mode)
+                              modificationTime: after.modificationTime, mode: after.mode,
+                              revision: after.revision)
 }
 
 /// Compose a child path under a parent dir, normalising slashes so

@@ -33,6 +33,7 @@
 //         IsDir   bool   `json:"is_dir"`
 //         ModTime int64  `json:"mod_time"`
 //         Mode    uint32 `json:"mode"`
+//         Revision string `json:"revision,omitempty"`
 //     }
 //
 // Error-reporting convention (see vendor/go-networkfs/cmd/networkfs/main.go):
@@ -113,20 +114,20 @@ struct RemoteFileInfo: Codable, Equatable {
     let isDir: Bool
     let modTime: Int64
     let mode: UInt32
+    let revision: String?
 
     enum CodingKeys: String, CodingKey {
-        case name, path, size, mode
+        case name, path, size, mode, revision
         case isDir    = "is_dir"
         case modTime  = "mod_time"
     }
 
     /// Convert to the library-wide DiskJockeyFileItem so the existing
     /// FileProviderItem mapping layer keeps working unchanged. The
-    /// modification time and mode go with it: they are what tells two
-    /// same-size revisions apart in the item version (diskjockey#588).
+    /// modification time, mode and opaque server revision go with it.
     func toFileItem() -> DiskJockeyFileItem {
         DiskJockeyFileItem(name: name, size: size, isDirectory: isDir,
-                           modificationTime: modTime, mode: mode)
+                           modificationTime: modTime, mode: mode, revision: revision)
     }
 }
 
@@ -259,13 +260,31 @@ enum NetworkFSDriver {
     /// Upload `data` to `path`, replacing whatever's there. The Go side
     /// copies the bytes via `C.GoBytes` so the Swift pointer only needs
     /// to outlive the call itself.
-    static func writeFile(mountID: Int32, path: String, data: Data) throws {
+    @discardableResult
+    static func writeFile(mountID: Int32, path: String, data: Data,
+                          revision: String? = nil) throws -> String? {
+        var newRevision: UnsafeMutablePointer<CChar>?
+        defer {
+            if let newRevision = newRevision { networkfs_free(newRevision) }
+        }
+
+        func write(path: UnsafeMutablePointer<CChar>, slice: ByteSlice) -> Int32 {
+            if let revision = revision {
+                return revision.withCString { validator in
+                    networkfs_writefile_if_revision(
+                        mountID, path, slice, UnsafeMutablePointer(mutating: validator), &newRevision
+                    )
+                }
+            }
+            return networkfs_writefile(mountID, path, slice)
+        }
+
         let count = data.count
         let rc: Int32 = path.withCString { cpath -> Int32 in
             let mutablePath = UnsafeMutablePointer<CChar>(mutating: cpath)
             if count == 0 {
                 let slice = ByteSlice(data: nil, len: 0)
-                return networkfs_writefile(mountID, mutablePath, slice)
+                return write(path: mutablePath, slice: slice)
             }
             return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Int32 in
                 // ByteSlice.data is `char*`; rebind the raw bytes so the
@@ -277,14 +296,11 @@ enum NetworkFSDriver {
                     data: UnsafeMutablePointer<CChar>(mutating: basePtr),
                     len: count
                 )
-                return networkfs_writefile(mountID, mutablePath, slice)
+                return write(path: mutablePath, slice: slice)
             }
         }
-        guard rc == 0 else {
-            throw NetworkFSDriverError.operationFailed(
-                op: "writefile", path: path, code: rc, message: ""
-            )
-        }
+        try checkMutationStatus(rc, op: "writefile", path: path, conditional: revision != nil)
+        return newRevision.map { String(cString: $0) }
     }
 
     static func mkdir(mountID: Int32, path: String) throws {
@@ -299,31 +315,58 @@ enum NetworkFSDriver {
         }
     }
 
-    static func removeItem(mountID: Int32, path: String) throws {
-        let rc = path.withCString { cpath -> Int32 in
-            let mutablePath = UnsafeMutablePointer<CChar>(mutating: cpath)
+    static func removeItem(mountID: Int32, path: String, revision: String? = nil) throws {
+        let rc = path.withCString { cpath in
+            let mutablePath = UnsafeMutablePointer(mutating: cpath)
+            if let revision = revision {
+                return revision.withCString { validator in
+                    networkfs_remove_if(mountID, mutablePath, UnsafeMutablePointer(mutating: validator))
+                }
+            }
             return networkfs_remove(mountID, mutablePath)
         }
-        guard rc == 0 else {
-            throw NetworkFSDriverError.operationFailed(
-                op: "remove", path: path, code: rc, message: ""
-            )
-        }
+        try checkMutationStatus(rc, op: "remove", path: path, conditional: revision != nil)
     }
 
-    static func renameItem(mountID: Int32, from: String, to: String) throws {
-        let rc = from.withCString { cFrom -> Int32 in
-            to.withCString { cTo -> Int32 in
-                let mutableFrom = UnsafeMutablePointer<CChar>(mutating: cFrom)
-                let mutableTo = UnsafeMutablePointer<CChar>(mutating: cTo)
+    static func renameItem(mountID: Int32, from: String, to: String, revision: String? = nil) throws {
+        let rc = from.withCString { cFrom in
+            to.withCString { cTo in
+                let mutableFrom = UnsafeMutablePointer(mutating: cFrom)
+                let mutableTo = UnsafeMutablePointer(mutating: cTo)
+                if let revision = revision {
+                    return revision.withCString { validator in
+                        // A nil destination revision requires an unused destination.
+                        networkfs_rename_if(mountID, mutableFrom, mutableTo,
+                                            UnsafeMutablePointer(mutating: validator), nil)
+                    }
+                }
                 return networkfs_rename(mountID, mutableFrom, mutableTo)
             }
         }
-        guard rc == 0 else {
-            throw NetworkFSDriverError.operationFailed(
-                op: "rename", path: from, code: rc, message: ""
-            )
+        try checkMutationStatus(rc, op: "rename", path: from, conditional: revision != nil)
+    }
+
+    static func sameRevision(_ a: String, _ b: String) -> Bool {
+        a.withCString { first in
+            b.withCString { second in
+                networkfs_same_revision(UnsafeMutablePointer(mutating: first),
+                                        UnsafeMutablePointer(mutating: second)) == 1
+            }
         }
+    }
+
+    private static func checkMutationStatus(
+        _ status: Int32, op: String, path: String, conditional: Bool
+    ) throws {
+        guard status != 0 else { return }
+        if conditional {
+            switch status {
+            case 2: throw FileProviderMutationError.conflict
+            case 3: throw FileProviderMutationError.conditionUnsupported
+            default: break
+            }
+        }
+        throw NetworkFSDriverError.operationFailed(op: op, path: path, code: status, message: "")
     }
 
     // MARK: Thumbnails

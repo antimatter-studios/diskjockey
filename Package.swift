@@ -331,10 +331,8 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
-        // THE FILE PROVIDER ITEM: FileProviderItem.swift maps remote stat
-        // metadata onto NSFileProviderItem, item versions included, and
-        // needs nothing but FileProvider and the library (diskjockey#588).
-        // The other sources call into go-networkfs and stay in Xcode.
+        // Host-free File Provider item versioning and mutation logic.
+        // The extension and its go-networkfs bridge stay in Xcode.
         .target(
             name: "DiskJockeyFileProviderCore",
             dependencies: ["DiskJockeyLibrary"],
@@ -353,6 +351,7 @@ let package = Package(
             ],
             sources: [
                 "FileProviderItem.swift",
+                "FileProviderMutations.swift",
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
