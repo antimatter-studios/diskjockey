@@ -6,13 +6,14 @@ struct Fake {
     bool connected = true, readFails = false, replyFails = false;
     unsigned opens = 0, closes = 0, connects = 0, disconnects = 0, reads = 0, replies = 0;
     uint64_t now = 10, offset = 0;
+    uint32_t logicalSectorSize = 512;
     DJAgentReadLoop *loop = nullptr;
     DJReadReply last = {};
     unsigned char bytes[8192] = {};
     static bool authorize(const char *path, int proof) { return strcmp(path, "/allowed") == 0 && proof == 7; }
     static DJAgentImageReader *open(void *p, int, DJAgentImageGeometry *g) {
         auto &f = *static_cast<Fake *>(p); ++f.opens;
-        *g = {65536, 512, 0}; return reinterpret_cast<DJAgentImageReader *>(&f);
+        *g = {65536, f.logicalSectorSize, 0}; return reinterpret_cast<DJAgentImageReader *>(&f);
     }
     static int read(const DJAgentImageReader *r, uint64_t offset, void *out, size_t size) {
         auto &f = *reinterpret_cast<Fake *>(const_cast<DJAgentImageReader *>(r));
@@ -76,6 +77,26 @@ int main() {
     Fake failedReply; failedReply.replyFails = true; DJAgentReadLoop failedLoop(failedReply.hooks());
     assert(failedLoop.start(mount, 7, 9)); failedReply.deliver(request);
     assert(failedReply.closes == 1 && failedReply.disconnects == 1);
+
+    // With no caller override, transport reads honor the VHDX reader's decoded
+    // logical sector size, including for a nonzero partition offset.
+    Fake vhdx;
+    vhdx.logicalSectorSize = 4096;
+    DJAgentReadLoop vhdxLoop(vhdx.hooks());
+    DJMountRequest vhdxMount = mount;
+    vhdxMount.blockSize = 0;
+    assert(vhdxLoop.start(vhdxMount, 7, 9));
+    const DJReadRequest aligned = {1, 9, 8192, 100, 4096, kDJReadProtocolVersion};
+    vhdx.deliver(aligned);
+    assert(vhdx.reads == 1 && vhdx.offset == 8192 && vhdx.replies == 1);
+    assert(vhdx.last.status == kDJReadReplySuccess && vhdx.last.byteCount == 4096);
+    const DJReadRequest misaligned = {2, 9, 8192 + 512, 100, 4096, kDJReadProtocolVersion};
+    vhdx.deliver(misaligned);
+    assert(vhdx.reads == 1 && vhdx.replies == 1 && "a 4 KiB image rejects a misaligned offset");
+    const DJReadRequest tooShort = {3, 9, 8192, 100, 512, kDJReadProtocolVersion};
+    vhdx.deliver(tooShort);
+    assert(vhdx.reads == 1 && vhdx.replies == 1 && "a 4 KiB image rejects a sub-sector read");
+
     Fake geometry; DJAgentReadLoop geometryLoop(geometry.hooks()); mount.partLength = 65536;
     assert(!geometryLoop.start(mount, 7, 9) && geometry.closes == 1 && geometry.connects == 0);
 }
