@@ -248,7 +248,8 @@ class Job:
         directory = self.evidence / case["id"]
         directory.mkdir()
         image = directory / "volume.img"
-        shutil.copyfile(case["image"], image)
+        source = Path(case["image"])
+        shutil.copyfile(source, image)
         before = digest(image)
         expected_files = dict(case["files"])
         with self.attached(image) as device:
@@ -314,10 +315,10 @@ class Job:
                 if digest(image) != before_check:
                     raise ValueError("post-write check changed image bytes")
         after = digest(image)
-        if case["mode"] != "rw" and after != before:
-            raise ValueError(
-                "read-only/unsupported/unrepairable case changed image bytes"
-            )
+        if case["mode"] != "rw":
+            self.command(["/usr/bin/cmp", source, image])
+            if after != before:
+                raise ValueError("original fixture changed during the release case")
         expectation = {
             "features": case["features"],
             "files": expected_files if case["mode"] != "reject" else {},
