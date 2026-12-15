@@ -524,7 +524,11 @@ class MatrixTests(unittest.TestCase):
         archive.write_bytes(b"published bundle")
         lock = self.root / "rust-bundles/dj-xfs-bundle/Cargo.lock"
         lock.parent.mkdir(parents=True)
-        lock.write_text('[[package]]\nname = "rust-fs-xfs"\nversion = "1.2.3"\n')
+        lock.write_text(
+            '[[package]]\nname = "dj-xfs-bundle"\nversion = "0.0.0"\n'
+            '[[package]]\nname = "rust-fs-xfs"\nversion = "1.2.3"\n'
+        )
+        reviewed_lock = lock.read_bytes()
         app = self.root / "DiskJockey.app"
         extension = app / "Contents/Extensions/DiskJockeyXFS.appex"
         binary = extension / "Contents/MacOS/DiskJockeyXFS"
@@ -558,6 +562,8 @@ class MatrixTests(unittest.TestCase):
         def command(job, args, expected=None):
             if "pluginkit" in str(args):
                 return f"Path = {extension}\n".encode()
+            if args[:2] == ["sudo", "-n"]:
+                lock.write_bytes(b"# Checkout changed after lockfile validation\n")
             return b"test-commit"
 
         with (
@@ -571,8 +577,13 @@ class MatrixTests(unittest.TestCase):
             runner.main()
         self.assertEqual(case.call_count, len(runner.REQUIRED))
         self.assertTrue(json.loads((output / "summary.json").read_text())["passed"])
+        provenance = json.loads((output / "release.json").read_text())
+        self.assertEqual(provenance["release"], receipt)
+        self.assertEqual(provenance["driver_version"], "1.2.3")
+        self.assertEqual(provenance["bundle_version"], "0.0.0")
+        self.assertEqual((output / "Cargo.lock").read_bytes(), reviewed_lock)
         self.assertEqual(
-            json.loads((output / "release.json").read_text())["release"], receipt
+            provenance["lock_sha256"], runner.digest(output / "Cargo.lock")
         )
 
 

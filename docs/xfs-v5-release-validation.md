@@ -48,9 +48,10 @@ Use `shasum -a 256` on
 `<app>/Contents/Extensions/DiskJockeyXFS.appex/Contents/MacOS/DiskJockeyXFS`
 and `lib/bundle_xfs/libdj_xfs_bundle.a`. The runner compares both hashes,
 `lib/bundle_xfs/VERSION.txt` and `rust-bundles/dj-xfs-bundle/Cargo.lock`. It
-records the checkout commit, lockfile digest, resolved crate versions, macOS
-version and receipt. Receipt URLs are evidence references for human review;
-the runner does not certify remote GitHub check conclusions by itself.
+archives the validated input as `Cargo.lock` and records its SHA-256, the
+resolved `rust-fs-xfs` and `dj-xfs-bundle` versions, the checkout commit, the
+macOS version and the receipt in `release.json`. Review the remote GitHub
+check conclusions using the URLs in the receipt.
 
 ## Runner prerequisites
 
@@ -200,7 +201,6 @@ mkdir -p "$evidence"
   sw_vers
   git rev-parse HEAD
 } > "$evidence/host.log"
-cp rust-bundles/dj-xfs-bundle/Cargo.lock "$evidence/Cargo.lock"
 /usr/bin/log stream --style compact --level debug --predicate \
   '(subsystem == "com.antimatterstudios.diskjockey" AND category == "xfs") OR process == "fskitd"' \
   > "$evidence/fskit.log" 2>&1
@@ -236,11 +236,11 @@ SHA-256 against the digest taken before processing the copy. Checks always
 preserve image bytes. Clean repairs and refused repairs preserve bytes; the
 known repairable fixture must change and then be independently clean.
 
-Stop the log stream when the job ends. Archive the host and FSKit logs, lockfile,
-complete output directory and quiet log even on failure, including all image
+Stop the log stream when the job ends. Archive the host and FSKit logs, quiet
+log and complete output directory even on failure. Keep the lockfile, all image
 copies, command JSON, receipt, original matrix, per-case hashes, oracle records
-and `summary.json`. Report the `rust-fs-xfs` and `dj-xfs-bundle` versions from
-the retained lockfile alongside the archive SHA-256 from the receipt. Attach
+and `summary.json`. Report the driver and bundle versions from `release.json`
+alongside the archive SHA-256 from the receipt. Attach
 the evidence and FSKit log to #618. Certification requires process exit zero,
 `summary.json.passed == true` and eight per-case `result.json` records with
 `passed == true`. Contract tests using local fake commands validate the runner

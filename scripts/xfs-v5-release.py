@@ -417,10 +417,12 @@ def main():
             )
         import tomllib
 
-        lock = tomllib.loads(
-            (ROOT / "rust-bundles/dj-xfs-bundle/Cargo.lock").read_text()
-        )
+        lock_bytes = (ROOT / "rust-bundles/dj-xfs-bundle/Cargo.lock").read_bytes()
+        lock = tomllib.loads(lock_bytes.decode("utf-8"))
         versions = [p["version"] for p in lock["package"] if p["name"] == "rust-fs-xfs"]
+        (bundle_version,) = (
+            p["version"] for p in lock["package"] if p["name"] == "dj-xfs-bundle"
+        )
         extension = args.app.resolve() / "Contents/Extensions/DiskJockeyXFS.appex"
         binary = extension / "Contents/MacOS/DiskJockeyXFS"
         if versions != [version] or digest(binary) != release["extension_sha256"]:
@@ -451,14 +453,15 @@ def main():
                 "register and enable exactly the reviewed app's XFS extension; see the mount runbook"
             )
         job.command(["sudo", "-n", "true"])
+        (args.output / "Cargo.lock").write_bytes(lock_bytes)
         (args.output / "release.json").write_text(
             json.dumps(
                 {
                     "release": release,
+                    "driver_version": version,
+                    "bundle_version": bundle_version,
                     "resolved_crates": provenance,
-                    "lock_sha256": digest(
-                        ROOT / "rust-bundles/dj-xfs-bundle/Cargo.lock"
-                    ),
+                    "lock_sha256": hashlib.sha256(lock_bytes).hexdigest(),
                     "macos": platform.mac_ver()[0],
                     "commit": job.command(["git", "-C", ROOT, "rev-parse", "HEAD"])
                     .decode()
