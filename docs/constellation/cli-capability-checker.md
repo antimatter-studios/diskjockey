@@ -260,6 +260,34 @@ For local diagnostics, omit `--kernel` to verify the seed through the
 reference userspace FUSE mount. That mode requires FUSE-enabled
 `bcachefs-tools`, `fuse3`, and a runner with access to `/dev/fuse`.
 
+### Kernel verification from 2026-12-15
+
+In a disposable x86_64 QEMU/KVM guest running Debian's
+`6.12.118+deb13-amd64` kernel, bcachefs-tools 1.39.7 built and checked a
+seed with `bash scripts/bcachefs-capability-fixture.sh --dest /tmp/dj641-seed --kernel`.
+The builder exited 0 after verifying the file bytes, links, xattr, and
+empty directory through the read-only kernel mount. The exported
+`bcachefs.img` matched the guest's SHA-256
+`69fd32ecd2980ec1bdc27581883512529da96d67986ff76297c4b2303e4b03e8`.
+
+Measurement with that exact image and all six other independent seeds
+invoked all 84 operations using the seven attested Linux x86_64 release
+archives. The collection recorded four successes and five validated
+refusals. The remaining 75 invocations returned usage exit 2, so the
+candidate was incomplete and collection exited 1.
+
+On the kernel-verified seed, `fs.bcachefs` v0.4.2 succeeded at `stat` and
+recursive listing via `tree`. It refused `rm`, `rmdir`, `mv` and both
+forms of `ln` with exit 3, empty stdout, one JSON error on stderr and a
+byte-identical image copy for every refusal. The reference
+`bcachefs list -b inodes` reported `hash_type=siphash_old` for the
+root directory, which the released driver's `rm` reports as an unknown
+string hash. The earlier FUSE-verified seed yielded exit 0 for those
+five operations. Keep the fixture construction environment with the
+measurement because the reference formatter can consult the running
+kernel when choosing the on-disk format.
+[Driver tracking issue](https://github.com/antimatter-studios/rust-fs-bcachefs/issues/867).
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`
