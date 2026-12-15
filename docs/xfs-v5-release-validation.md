@@ -18,10 +18,9 @@ Do not supply physical devices, valuable data or partitioned disk images.
    oracles and release/attestation gates have passed. Retain the release URL,
    the exact successful runs and fixture-generation evidence. A crate existing
    on crates.io or a release having a tag is not gate evidence.
-2. Review its v5 support/refusal matrix. Only then update the XFS bundle
-   dependency and lockfile, when an update is needed. Do not infer support from
-   the application's ability to build. This change does **not** move the
-   existing `rust-fs-xfs 0.12.0` bundle pin or advertise v5 write/repair support.
+2. Review its v5 support and refusal matrix. Only then update the XFS bundle
+   dependency and lockfile, when an update is needed. Take the resolved
+   `rust-fs-xfs` version from `rust-bundles/dj-xfs-bundle/Cargo.lock`.
 3. In a clean release checkout, run `chore vendor`, the three test tiers and
    `chore installable`. Keep the vendor and signed archive/export build logs.
    Build against the reviewed lockfile without `dev-link` overrides. Produce
@@ -180,15 +179,33 @@ The job checks that the oracle leaves the local evidence image unchanged.
 
 ## Execute and retain evidence
 
-After the prerequisites and receipt have been reviewed:
+After reviewing the prerequisites and receipt, create an evidence directory
+outside the runner's output directory. In the logged-in GUI session, start a
+live log stream before executing the release job. Use the same evidence path
+in both terminals.
 
 ```sh
+evidence="$PWD/tmp/xfs-v5-release/NAME-OF-RUN"
+mkdir -p "$evidence"
+{
+  hostname
+  sw_vers
+  git rev-parse HEAD
+} > "$evidence/host.log"
+cp rust-bundles/dj-xfs-bundle/Cargo.lock "$evidence/Cargo.lock"
+/usr/bin/log stream --style compact --level debug --predicate \
+  '(subsystem == "com.antimatterstudios.diskjockey" AND category == "xfs") OR process == "fskitd"' \
+  > "$evidence/fskit.log" 2>&1
+```
+
+```sh
+evidence="$PWD/tmp/xfs-v5-release/NAME-OF-RUN"
 chore test:xfs-v5-release -- \
   --matrix /absolute/release-fixtures/matrix.json \
   --app /absolute/reviewed/DiskJockey.app \
   --release-evidence /absolute/reviewed/build-receipt.json \
   --oracle /absolute/driver-oracle-adapter \
-  --output "$PWD/tmp/xfs-v5-release/run-$(date -u +%Y%m%dT%H%M%SZ)"
+  --output "$evidence/run"
 ```
 
 The output directory must be new. The quiet wrapper retains its transcript at
@@ -209,9 +226,12 @@ SHA-256 against the digest taken before processing the copy. Checks always
 preserve image bytes. Clean repairs and refused repairs preserve bytes; the
 known repairable fixture must change and then be independently clean.
 
-Archive the complete output directory and quiet log even on failure, including
-all image copies, command JSON, receipt, original matrix, per-case hashes,
-oracle records and `summary.json`. Certification requires process exit zero,
+Stop the log stream when the job ends. Archive the host and FSKit logs, lockfile,
+complete output directory and quiet log even on failure, including all image
+copies, command JSON, receipt, original matrix, per-case hashes, oracle records
+and `summary.json`. Report the `rust-fs-xfs` and `dj-xfs-bundle` versions from
+the retained lockfile alongside the archive SHA-256 from the receipt. Attach
+the evidence and FSKit log to #618. Certification requires process exit zero,
 `summary.json.passed == true` and eight per-case `result.json` records with
 `passed == true`. Contract tests using local fake commands validate the runner
 only; they are never macOS filesystem release evidence.
@@ -228,9 +248,8 @@ plus the native callback oracle. The runner has 25 contract tests; its measured
 branch coverage rises from 71% to 84% as failure-path tests are added. The
 missing-input job exits 1 and retains `summary.json` with `passed: false`.
 
-No end-to-end v5 release pass is claimed here. The current application still
-mounts XFS read-only and its check callback reports unconditional success;
-this job deliberately fails those behaviors on required write/corruption rows.
-An approved v5 release receipt, complete reviewed corruption/feature matrix,
-driver oracle adapter and enabled signed candidate are required before the
-eight-case release gate can be run and support documentation/pins advanced.
+The eight-case release run remains outstanding. The application has writable
+mount and check/repair callbacks. A signed run with the approved release
+receipt, reviewed corruption and feature fixtures, and driver oracle adapter
+must establish which rows pass before the release support documentation can
+record the measured results.
