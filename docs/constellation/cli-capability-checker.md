@@ -6,6 +6,11 @@ matrix is checked for missing inputs before any operation runs. Output goes
 through this repository's `quiet-run.sh` to
 `tmp/logs/cli-capability-matrix.log`; `--verbose` also streams it.
 
+If a standard seed such as `ext4.img` is missing, the log prints the
+fixture command that builds and verifies it. Run that command with a new
+directory and pass the directory to `--images`. Each fixture command
+names the installation command for any missing reference builder.
+
 The first line is exactly these five tab-separated fields (`\t` below
 denotes an actual tab):
 
