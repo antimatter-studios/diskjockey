@@ -260,7 +260,13 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(log["exit"], 69)
         self.assertIn("module-disabled", log["output"])
 
-    def fake_job(self, mutate_check=False, corrupt_oracle=False, case_id="rw-base"):
+    def fake_job(
+        self,
+        mutate_check=False,
+        corrupt_oracle=False,
+        case_id="rw-base",
+        mutate_mount=False,
+    ):
         """Exercise orchestration with local directories, never claim an FSKit result."""
         case = next(c for c in self.matrix if c["id"] == case_id)
         case["files"] = {"sf/aaaa": runner.hashlib.sha256(b"Linux seed\n").hexdigest()}
@@ -278,8 +284,12 @@ class MatrixTests(unittest.TestCase):
                     seed.parent.mkdir()
                     seed.write_bytes(b"Linux seed\n")
                 yield expected["exit"] == 0
+                if mutate_mount:
+                    self.image.write_bytes(b"the rejected mount changed the image")
 
             def command(self, args, expected=None):
+                if args[0] == "/usr/bin/cmp":
+                    return super().command(args, expected)
                 if args[-2] == "-n" and "fsck_fskit" in str(args):
                     if mutate_check:
                         self.image.write_bytes(b"check must not write")
@@ -300,6 +310,19 @@ class MatrixTests(unittest.TestCase):
                 return json.dumps(report).encode()
 
         return FakeJob(self.root), next(c for c in self.load() if c["id"] == case_id)
+
+    def image_comparison(self, case_id):
+        records = [
+            json.loads(path.read_text()) for path in self.root.glob("command-*.json")
+        ]
+        comparisons = [
+            record
+            for record in records
+            if record["argv"]
+            == ["/usr/bin/cmp", str(self.image), str(self.root / case_id / "volume.img")]
+        ]
+        self.assertEqual(len(comparisons), 1, f"expected one cmp record for {case_id}")
+        return comparisons[0]
 
     def test_case_remount_oracle_and_source_preservation(self):
         job, case = self.fake_job()
@@ -365,6 +388,39 @@ class MatrixTests(unittest.TestCase):
                 job.case(case, "/test/oracle")
             result = json.loads((self.root / case_id / "result.json").read_text())
             self.assertEqual(result["before_sha256"], result["after_sha256"])
+            self.assertEqual(self.image_comparison(case_id)["exit"], 0)
+
+    def test_read_only_write_probe_retains_the_actual_errno(self):
+        import errno
+
+        for case_id, error in (
+            ("ro-request", OSError(errno.EROFS, "read-only")),
+            ("ro-resource", OSError(errno.EACCES, "permission denied")),
+        ):
+            with self.subTest(case=case_id):
+                job, case = self.fake_job(case_id=case_id)
+                original_open = Path.open
+
+                def denied_open(path, *args, **kwargs):
+                    if path.name == "dj-release-probe":
+                        raise error
+                    return original_open(path, *args, **kwargs)
+
+                with patch.object(Path, "open", denied_open):
+                    if error.errno == errno.EROFS:
+                        job.case(case, "/test/oracle")
+                    else:
+                        with self.assertRaises(PermissionError):
+                            job.case(case, "/test/oracle")
+
+                directory = self.root / case_id
+                probe = json.loads((directory / "write-probe.json").read_text())
+                self.assertEqual(probe["path"], "dj-release-probe")
+                self.assertEqual(probe["errno"], error.errno)
+                self.assertEqual(probe["error"], error.strerror)
+                self.assertEqual(
+                    (directory / "result.json").exists(), error.errno == errno.EROFS
+                )
 
     def test_read_only_case_cannot_pass_when_write_succeeds(self):
         job, case = self.fake_job(case_id="ro-request")
@@ -387,6 +443,78 @@ class MatrixTests(unittest.TestCase):
                 case_id != "repairable",
             )
 
+            if case_id != "repairable":
+                self.assertEqual(self.image_comparison(case_id)["exit"], 0)
+
+    def test_repair_evidence_brackets_the_repair_before_the_mount(self):
+        job, case = self.fake_job(case_id="repairable")
+        command = job.command
+        mount = job.mounted
+        calls = []
+
+        def record(args, expected=None):
+            if args[0] == "/test/oracle":
+                calls.append(args[3].name)
+            elif "-y" in args:
+                calls.append("repair")
+            return command(args, expected)
+
+        def record_mount(*args):
+            calls.append("mount")
+            return mount(*args)
+
+        with (
+            patch.object(job, "command", side_effect=record),
+            patch.object(job, "mounted", side_effect=record_mount),
+        ):
+            job.case(case, "/test/oracle")
+
+        self.assertEqual(
+            calls,
+            ["before-repair", "repair", "after-repair", "mount", "mount", "repairable"],
+        )
+        directory = self.root / "repairable"
+        result = json.loads((directory / "result.json").read_text())
+        before = json.loads((directory / "before-repair/oracle-report.json").read_text())
+        after = json.loads((directory / "after-repair/oracle-report.json").read_text())
+        self.assertEqual(before["image_sha256"], result["before_sha256"])
+        self.assertEqual(before["report"]["verdict"], "corrupt")
+        self.assertEqual(before["report"]["files"], {})
+        self.assertEqual(after["image_sha256"], result["after_repair_sha256"])
+        self.assertEqual(after["report"]["verdict"], "clean")
+        self.assertEqual(after["report"]["files"], case["files"])
+        self.assertNotEqual(before["image_sha256"], after["image_sha256"])
+
+    def test_oracle_disagreement_after_repair_stops_before_mount(self):
+        job, case = self.fake_job(case_id="repairable")
+        command = job.command
+
+        def still_corrupt(args, expected=None):
+            output = command(args, expected)
+            if args[0] == "/test/oracle" and args[3].name == "after-repair":
+                report = json.loads(output)
+                report["verdict"] = "corrupt"
+                return json.dumps(report).encode()
+            return output
+
+        with (
+            patch.object(job, "command", side_effect=still_corrupt),
+            patch.object(job, "mounted", wraps=job.mounted) as mounted,
+            self.assertRaisesRegex(ValueError, "Linux oracle disagrees"),
+        ):
+            job.case(case, "/test/oracle")
+        mounted.assert_not_called()
+        self.assertFalse((self.root / "repairable/result.json").exists())
+
+    def test_changed_unsupported_image_fails_comparison(self):
+        case_id = "unsupported"
+        job, case = self.fake_job(case_id=case_id, mutate_mount=True)
+        with self.assertRaises(ValueError):
+            job.case(case, "/test/oracle")
+        comparison = self.image_comparison(case_id)
+        self.assertEqual(comparison["exit"], 1)
+        self.assertFalse((self.root / case_id / "result.json").exists())
+
     def test_main_checks_build_receipt_and_records_complete_run(self):
         self.load()
         bundle = self.root / "lib/bundle_xfs"
@@ -396,7 +524,11 @@ class MatrixTests(unittest.TestCase):
         archive.write_bytes(b"published bundle")
         lock = self.root / "rust-bundles/dj-xfs-bundle/Cargo.lock"
         lock.parent.mkdir(parents=True)
-        lock.write_text('[[package]]\nname = "rust-fs-xfs"\nversion = "1.2.3"\n')
+        lock.write_text(
+            '[[package]]\nname = "dj-xfs-bundle"\nversion = "0.0.0"\n'
+            '[[package]]\nname = "rust-fs-xfs"\nversion = "1.2.3"\n'
+        )
+        reviewed_lock = lock.read_bytes()
         app = self.root / "DiskJockey.app"
         extension = app / "Contents/Extensions/DiskJockeyXFS.appex"
         binary = extension / "Contents/MacOS/DiskJockeyXFS"
@@ -430,6 +562,8 @@ class MatrixTests(unittest.TestCase):
         def command(job, args, expected=None):
             if "pluginkit" in str(args):
                 return f"Path = {extension}\n".encode()
+            if args[:2] == ["sudo", "-n"]:
+                lock.write_bytes(b"# Checkout changed after lockfile validation\n")
             return b"test-commit"
 
         with (
@@ -443,8 +577,13 @@ class MatrixTests(unittest.TestCase):
             runner.main()
         self.assertEqual(case.call_count, len(runner.REQUIRED))
         self.assertTrue(json.loads((output / "summary.json").read_text())["passed"])
+        provenance = json.loads((output / "release.json").read_text())
+        self.assertEqual(provenance["release"], receipt)
+        self.assertEqual(provenance["driver_version"], "1.2.3")
+        self.assertEqual(provenance["bundle_version"], "0.0.0")
+        self.assertEqual((output / "Cargo.lock").read_bytes(), reviewed_lock)
         self.assertEqual(
-            json.loads((output / "release.json").read_text())["release"], receipt
+            provenance["lock_sha256"], runner.digest(output / "Cargo.lock")
         )
 
 

@@ -18,10 +18,9 @@ Do not supply physical devices, valuable data or partitioned disk images.
    oracles and release/attestation gates have passed. Retain the release URL,
    the exact successful runs and fixture-generation evidence. A crate existing
    on crates.io or a release having a tag is not gate evidence.
-2. Review its v5 support/refusal matrix. Only then update the XFS bundle
-   dependency and lockfile, when an update is needed. Do not infer support from
-   the application's ability to build. This change does **not** move the
-   existing `rust-fs-xfs 0.12.0` bundle pin or advertise v5 write/repair support.
+2. Review its v5 support and refusal matrix. Only then update the XFS bundle
+   dependency and lockfile, when an update is needed. Take the resolved
+   `rust-fs-xfs` version from `rust-bundles/dj-xfs-bundle/Cargo.lock`.
 3. In a clean release checkout, run `chore vendor`, the three test tiers and
    `chore installable`. Keep the vendor and signed archive/export build logs.
    Build against the reviewed lockfile without `dev-link` overrides. Produce
@@ -49,9 +48,25 @@ Use `shasum -a 256` on
 `<app>/Contents/Extensions/DiskJockeyXFS.appex/Contents/MacOS/DiskJockeyXFS`
 and `lib/bundle_xfs/libdj_xfs_bundle.a`. The runner compares both hashes,
 `lib/bundle_xfs/VERSION.txt` and `rust-bundles/dj-xfs-bundle/Cargo.lock`. It
-records the checkout commit, lockfile digest, resolved crate versions, macOS
-version and receipt. Receipt URLs are evidence references for human review;
-the runner does not certify remote GitHub check conclusions by itself.
+archives the validated input as `Cargo.lock` and records its SHA-256, the
+resolved `rust-fs-xfs` and `dj-xfs-bundle` versions, the checkout commit, the
+macOS version and the receipt in `release.json`. Review the remote GitHub
+check conclusions using the URLs in the receipt.
+
+### Status of the current driver pin
+
+As of 2026-12-16, `rust-fs-xfs` 0.14.2 is the newest stable release and the
+version resolved by `dj-xfs-bundle` 0.0.0. The crate digest in the release
+asset and crates.io index matches `Cargo.lock`. The tag's CI and release
+workflows passed at `ad57ea8aab48abe245b1ae5ffbd55cafbf22a697`, including the
+Linux oracle jobs and tool attestation. [Tag CI](https://github.com/antimatter-studios/rust-fs-xfs/actions/runs/39024704986) · [Release workflow](https://github.com/antimatter-studios/rust-fs-xfs/actions/runs/39024705205)
+
+The upstream release notes warn that 0.14.2 can lose data on writes. They
+report that Linux could open 60 of 200 files after a normal unmount and that
+subsequent writes could overwrite file data without reporting an error.
+Release certification needs a published driver with independently verified
+fixes for the reported write defects, followed by the signed eight-case
+application run with that driver. [Upstream release warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2)
 
 ## Runner prerequisites
 
@@ -176,19 +191,44 @@ job. Report actual feature flags and reads, never copy expected JSON into a
 report. Transport adapters need the same review as the fixture artifacts.
 For SSH, use `BatchMode=yes`, `IdentitiesOnly=yes` and the named agent key on
 every hop. Use the existing driver oracle transport; no new SSH config entries.
-The job checks that the oracle leaves the local evidence image unchanged.
+The job checks that each invocation leaves the local evidence image unchanged.
+For the repairable row it invokes the same adapter before repair to confirm
+corruption (with an empty file map), then after repair and before mounting to
+confirm a clean filesystem and the independent seed hashes. The final
+invocation also checks the workload contents after remount. The two
+intermediate invocations retain separate expectations, reports and adapter
+logs under `repairable/before-repair/` and `repairable/after-repair/`.
+Each validated `oracle-report.json` records the SHA-256 of the image that the
+adapter inspected, so the clean verdict can be tied to the repair itself.
 
 ## Execute and retain evidence
 
-After the prerequisites and receipt have been reviewed:
+After reviewing the prerequisites and receipt, create an evidence directory
+outside the runner's output directory. In the logged-in GUI session, start a
+live log stream before executing the release job. Use the same evidence path
+in both terminals.
 
 ```sh
+evidence="$PWD/tmp/xfs-v5-release/NAME-OF-RUN"
+mkdir -p "$evidence"
+{
+  hostname
+  sw_vers
+  git rev-parse HEAD
+} > "$evidence/host.log"
+/usr/bin/log stream --style compact --level debug --predicate \
+  '(subsystem == "com.antimatterstudios.diskjockey" AND category == "xfs") OR process == "fskitd"' \
+  > "$evidence/fskit.log" 2>&1
+```
+
+```sh
+evidence="$PWD/tmp/xfs-v5-release/NAME-OF-RUN"
 chore test:xfs-v5-release -- \
   --matrix /absolute/release-fixtures/matrix.json \
   --app /absolute/reviewed/DiskJockey.app \
   --release-evidence /absolute/reviewed/build-receipt.json \
   --oracle /absolute/driver-oracle-adapter \
-  --output "$PWD/tmp/xfs-v5-release/run-$(date -u +%Y%m%dT%H%M%SZ)"
+  --output "$evidence/run"
 ```
 
 The output directory must be new. The quiet wrapper retains its transcript at
@@ -202,13 +242,21 @@ unlinks. It unmounts, detaches, reattaches and mounts read-only before verifying
 the fixed payload hash and absence of the unlinked file. It checks again after
 writes and requires the Linux oracle to confirm the same persisted contents.
 Both read-only cases must refuse writes with `EROFS`/`ENOTSUP`, retain all seed
-contents across remount, and preserve the whole image SHA-256. Checks always
+contents across remount, and preserve the whole image. The per-case
+`write-probe.json` retains the attempted path, actual errno and diagnostic,
+including on an unexpected error such as `EACCES`. The job compares the
+post-run image against the original fixture with `cmp` for both read-only
+rows and both refusal rows, retains the command result, and checks the final
+SHA-256 against the digest taken before processing the copy. Checks always
 preserve image bytes. Clean repairs and refused repairs preserve bytes; the
 known repairable fixture must change and then be independently clean.
 
-Archive the complete output directory and quiet log even on failure, including
-all image copies, command JSON, receipt, original matrix, per-case hashes,
-oracle records and `summary.json`. Certification requires process exit zero,
+Stop the log stream when the job ends. Archive the host and FSKit logs, quiet
+log and complete output directory even on failure. Keep the lockfile, all image
+copies, command JSON, receipt, original matrix, per-case hashes, oracle records
+and `summary.json`. Report the driver and bundle versions from `release.json`
+alongside the archive SHA-256 from the receipt. Attach
+the evidence and FSKit log to #618. Certification requires process exit zero,
 `summary.json.passed == true` and eight per-case `result.json` records with
 `passed == true`. Contract tests using local fake commands validate the runner
 only; they are never macOS filesystem release evidence.
@@ -225,9 +273,34 @@ plus the native callback oracle. The runner has 25 contract tests; its measured
 branch coverage rises from 71% to 84% as failure-path tests are added. The
 missing-input job exits 1 and retains `summary.json` with `passed: false`.
 
-No end-to-end v5 release pass is claimed here. The current application still
-mounts XFS read-only and its check callback reports unconditional success;
-this job deliberately fails those behaviors on required write/corruption rows.
-An approved v5 release receipt, complete reviewed corruption/feature matrix,
-driver oracle adapter and enabled signed candidate are required before the
-eight-case release gate can be run and support documentation/pins advanced.
+The eight-case release run remains outstanding. The application has writable
+mount and check/repair callbacks. A signed run with the approved release
+receipt, reviewed corruption and feature fixtures, and driver oracle adapter
+must establish which rows pass before the release support documentation can
+record the measured results.
+
+## Evidence for the XFS tracking items in #618
+
+The tracking audit found these closures and their implementation evidence.
+The current XFS lockfile resolves `dj-xfs-bundle` 0.0.0 and `rust-fs-xfs`
+0.14.2. These are checkout versions. The signed release run records the
+versions and archive digest from the build it actually tested.
+
+| Item | Closure evidence |
+|---|---|
+| #320, bounded block writes and flushes | The device bridge and its tests shipped in [#329](https://github.com/antimatter-studios/diskjockey/pull/329). |
+| #321, writable-mount policy | The policy and its approval/refusal tests shipped in [#332](https://github.com/antimatter-studios/diskjockey/pull/332). |
+| #322, writes and truncation | The writable callback-device mount, flush and growth tests shipped in [#345](https://github.com/antimatter-studios/diskjockey/pull/345). Signed mount and remount evidence still belongs to the release matrix. |
+| #323, namespace and metadata | The create, remove, rename and link mappings for #326 and #327 shipped in [#358](https://github.com/antimatter-studios/diskjockey/pull/358). Attribute and xattr mappings for #328 shipped in [#359](https://github.com/antimatter-studios/diskjockey/pull/359). |
+| #324, check and repair | Check reporting shipped in [#366](https://github.com/antimatter-studios/diskjockey/pull/366). Device repair and its result tests shipped in [#391](https://github.com/antimatter-studios/diskjockey/pull/391). |
+| #325, signed release validation | The runner shipped in [#331](https://github.com/antimatter-studios/diskjockey/pull/331), and dispatch to `fsxfs` shipped in [#377](https://github.com/antimatter-studios/diskjockey/pull/377). The issue was closed as superseded by #618. The [signed matrix evidence](#execute-and-retain-evidence) remains outstanding. |
+| #352, item paths after rename | The held-item rename fix and its tests shipped in [#364](https://github.com/antimatter-studios/diskjockey/pull/364). |
+| #353, large resource forks | The AppleDouble handling and its tests shipped in [#374](https://github.com/antimatter-studios/diskjockey/pull/374). |
+| #354, open-unlink and read-only mounts | Open-unlink emulation shipped in [#363](https://github.com/antimatter-studios/diskjockey/pull/363). The read-only mount request shipped in [#382](https://github.com/antimatter-studios/diskjockey/pull/382). |
+| #355, mutation oracle in CI | The three-job oracle shipped in [#376](https://github.com/antimatter-studios/diskjockey/pull/376) and passed the [Linux image, macOS FSKit volume and Linux verification jobs](https://github.com/antimatter-studios/diskjockey/actions/runs/38550751066). |
+
+The driver findings are tracked and closed in rust-fs-xfs for
+[symlink creation](https://github.com/antimatter-studios/rust-fs-xfs/issues/462),
+[full-volume errno](https://github.com/antimatter-studios/rust-fs-xfs/issues/463),
+[volume label changes](https://github.com/antimatter-studios/rust-fs-xfs/issues/464)
+and [nanosecond timestamps](https://github.com/antimatter-studios/rust-fs-xfs/issues/465).

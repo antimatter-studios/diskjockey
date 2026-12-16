@@ -80,6 +80,99 @@ Expected log sequence in (1):
 - `load: mounting ext4 volume`
 - `load: mounted <volume-name>`
 
+## Direct image-path proof on macOS 26 (#618)
+
+Use the same EXT4 sources in a scratch FSKit extension embedded in a signed
+development app. Give the extension its own bundle identifier and matching
+provisioning profile. Keep the FSKit, sandbox and shared app-group entitlements.
+Set these values under `EXAppExtensionAttributes` before signing the scratch
+extension. Preserve the shipping EXT4 target's block-device declarations.
+
+| Key | Value |
+|---|---|
+| `FSShortName` | `ext4img` |
+| `FSSupportsBlockResources` | Boolean false |
+| `FSSupportsPathURLs` | Boolean true |
+| `FSRequiresSecurityScopedPathURLResources` | Boolean true |
+
+Launch the development app once, enable the scratch extension in System
+Settings → General → Login Items & Extensions → File System Extensions, and
+leave the app running. Verify that the scratch bundle has exactly one registered
+path. Record the signed bundle's path, build, and registration with the run.
+
+From the development checkout, prepare a disposable raw fixture using
+e2fsprogs (`mke2fs`, `e2fsck`, and `debugfs` on PATH). Set `appex` to the
+built scratch extension's absolute path and `bundle_id` to its identifier.
+
+```sh
+mkdir -p tmp
+run="$(mktemp -d "$PWD/tmp/ext4img.XXXXXXXX")"
+mkdir "$run/tree" "$run/mount"
+image="$run/${run##*/}.img"
+printf 'FSKit image-path fixture\n' > "$run/tree/proof.txt"
+mke2fs -q -F -t ext4 -b 4096 -I 256 -L ext4img -d "$run/tree" "$image" 32M &&
+  e2fsck -fn "$image" > "$run/e2fsck.log" 2>&1 &&
+  debugfs -R 'cat /proof.txt' "$image" > "$run/fixture-proof.txt" &&
+  cmp "$run/tree/proof.txt" "$run/fixture-proof.txt"
+```
+
+Proceed after the fixture commands succeed. Save the host and signing metadata.
+
+```sh
+{
+  hostname
+  sw_vers
+  git rev-parse HEAD
+  codesign -dv --entitlements :- "$appex"
+  plutil -extract CFBundleVersion raw -o - "$appex/Contents/Info.plist"
+  plutil -extract EXAppExtensionAttributes xml1 -o - "$appex/Contents/Info.plist"
+  pluginkit -mAvvv -i "$bundle_id"
+} > "$run/host.log" 2>&1
+printf '%s\n' "$run"
+```
+
+In another terminal, set `run` to the printed path and start the log stream
+before mounting. Leave it running until after unmount.
+
+```sh
+/usr/bin/log stream --style compact --level debug --predicate \
+  '(subsystem == "com.antimatterstudios.diskjockey" AND category == "ext4") OR process == "fskitd"' \
+  > "$run/fskit.log" 2>&1
+```
+
+Pass the image path directly to `mount`. Retain its status and verify the
+mounted file against the independent readback.
+
+```sh
+mount_rc=0
+sudo /sbin/mount -F -t ext4img "$image" "$run/mount" > "$run/mount.log" 2>&1 || mount_rc=$?
+printf 'mount exit %s\n' "$mount_rc" >> "$run/mount.log"
+if [ "$mount_rc" -eq 0 ]; then
+  /sbin/mount > "$run/mount-table.log"
+  ls -la "$run/mount" > "$run/files.log"
+  cmp "$run/fixture-proof.txt" "$run/mount/proof.txt" > "$run/cmp.log" 2>&1
+  printf 'cmp exit %s\n' "$?" >> "$run/cmp.log"
+  sudo /sbin/umount "$run/mount" > "$run/unmount.log" 2>&1
+fi
+```
+
+Stop the log stream. A passing run records mount and comparison exits of zero,
+the fixture's file listing, and `probe FSPathURLResource` for this image in the
+extension log. That message comes from `probeFileResource`; its shared app-group
+log is `Logs/ext4.ndjson`. Keep the matching NDJSON record if available. Check the
+mount and FSKit transcripts for `extensionKit error 2` and `ENOENT` or
+`No such file or directory` from `probeResourceSync:usingBundle:`. Retain the
+logs for #618 on success or failure. After the `ext4img` proof, repeat with
+each module that declares path URLs, using its own `FSShortName`, fixture
+and extension log.
+
+If the scratch mount fails before `probeFileResource`, repeat on the same
+host with a known-working path-only FSKit module, using that module's own
+image format and short name. Keep its mount exit and probe log with the
+failed `ext4img` run. A successful control shows that `mount -F` can deliver
+a path resource on this host. Record the outcome under
+[the Path A investigation](driverkit-qcow2-architecture.md#13-mount-trigger).
+
 ## Unmount
 
 ```sh

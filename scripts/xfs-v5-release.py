@@ -244,11 +244,25 @@ class Job:
         finally:
             self.command(["sudo", "-n", "/sbin/umount", mountpoint])
 
+    def verify_with_oracle(self, oracle, image, directory, image_sha, expectation):
+        directory.mkdir(exist_ok=True)
+        expected_path = directory / "oracle-expectation.json"
+        expected_path.write_text(json.dumps(expectation, indent=2))
+        report = json.loads(self.command([oracle, image, expected_path, directory]))
+        validate_oracle(report, **expectation)
+        if digest(image) != image_sha:
+            raise ValueError("independent oracle modified the evidence image")
+        (directory / "oracle-report.json").write_text(
+            json.dumps({"image_sha256": image_sha, "report": report}, indent=2)
+        )
+        return report
+
     def case(self, case, oracle):
         directory = self.evidence / case["id"]
         directory.mkdir()
         image = directory / "volume.img"
-        shutil.copyfile(case["image"], image)
+        source = Path(case["image"])
+        shutil.copyfile(source, image)
         before = digest(image)
         expected_files = dict(case["files"])
         with self.attached(image) as device:
@@ -258,6 +272,14 @@ class Job:
             )
         if digest(image) != before:
             raise ValueError("read-only check changed image bytes")
+        if case["id"] == "repairable":
+            self.verify_with_oracle(
+                oracle,
+                image,
+                directory / "before-repair",
+                before,
+                {"features": case["features"], "files": {}, "verdict": "corrupt"},
+            )
         with self.attached(image) as device:
             self.command(
                 ["sudo", "-n", "/sbin/fsck_fskit", "-t", "fsxfs", "-y", device],
@@ -278,6 +300,18 @@ class Job:
                 )
             if digest(image) != after_repair:
                 raise ValueError("post-repair check changed image bytes")
+        if case["id"] == "repairable":
+            self.verify_with_oracle(
+                oracle,
+                image,
+                directory / "after-repair",
+                after_repair,
+                {
+                    "features": case["features"],
+                    "files": expected_files,
+                    "verdict": "clean",
+                },
+            )
         mountpoint = directory / "mount"
         mountpoint.mkdir()
         if case["id"] != "unrepairable":
@@ -291,12 +325,21 @@ class Job:
                         if case["mode"] == "rw":
                             expected_files.update(write_workload(mountpoint))
                         else:
+                            probe = mountpoint / "dj-release-probe"
                             try:
-                                with (mountpoint / "dj-release-probe").open(
-                                    "xb"
-                                ) as stream:
+                                with probe.open("xb") as stream:
                                     stream.write(b"must refuse")
                             except OSError as error:
+                                (directory / "write-probe.json").write_text(
+                                    json.dumps(
+                                        {
+                                            "path": probe.name,
+                                            "errno": error.errno,
+                                            "error": error.strerror,
+                                        },
+                                        indent=2,
+                                    )
+                                )
                                 if not write_denied(error):
                                     raise
                             else:
@@ -314,10 +357,10 @@ class Job:
                 if digest(image) != before_check:
                     raise ValueError("post-write check changed image bytes")
         after = digest(image)
-        if case["mode"] != "rw" and after != before:
-            raise ValueError(
-                "read-only/unsupported/unrepairable case changed image bytes"
-            )
+        if case["mode"] != "rw":
+            self.command(["/usr/bin/cmp", source, image])
+            if after != before:
+                raise ValueError("original fixture changed during the release case")
         expectation = {
             "features": case["features"],
             "files": expected_files if case["mode"] != "reject" else {},
@@ -327,12 +370,7 @@ class Job:
             if case["id"] == "unrepairable"
             else "clean",
         }
-        expected_path = directory / "oracle-expectation.json"
-        expected_path.write_text(json.dumps(expectation, indent=2))
-        report = json.loads(self.command([oracle, image, expected_path, directory]))
-        validate_oracle(report, **expectation)
-        if digest(image) != after:
-            raise ValueError("independent oracle modified the evidence image")
+        report = self.verify_with_oracle(oracle, image, directory, after, expectation)
         (directory / "result.json").write_text(
             json.dumps(
                 {
@@ -379,10 +417,12 @@ def main():
             )
         import tomllib
 
-        lock = tomllib.loads(
-            (ROOT / "rust-bundles/dj-xfs-bundle/Cargo.lock").read_text()
-        )
+        lock_bytes = (ROOT / "rust-bundles/dj-xfs-bundle/Cargo.lock").read_bytes()
+        lock = tomllib.loads(lock_bytes.decode("utf-8"))
         versions = [p["version"] for p in lock["package"] if p["name"] == "rust-fs-xfs"]
+        (bundle_version,) = (
+            p["version"] for p in lock["package"] if p["name"] == "dj-xfs-bundle"
+        )
         extension = args.app.resolve() / "Contents/Extensions/DiskJockeyXFS.appex"
         binary = extension / "Contents/MacOS/DiskJockeyXFS"
         if versions != [version] or digest(binary) != release["extension_sha256"]:
@@ -413,14 +453,15 @@ def main():
                 "register and enable exactly the reviewed app's XFS extension; see the mount runbook"
             )
         job.command(["sudo", "-n", "true"])
+        (args.output / "Cargo.lock").write_bytes(lock_bytes)
         (args.output / "release.json").write_text(
             json.dumps(
                 {
                     "release": release,
+                    "driver_version": version,
+                    "bundle_version": bundle_version,
                     "resolved_crates": provenance,
-                    "lock_sha256": digest(
-                        ROOT / "rust-bundles/dj-xfs-bundle/Cargo.lock"
-                    ),
+                    "lock_sha256": hashlib.sha256(lock_bytes).hexdigest(),
                     "macos": platform.mac_ver()[0],
                     "commit": job.command(["git", "-C", ROOT, "rev-parse", "HEAD"])
                     .decode()
