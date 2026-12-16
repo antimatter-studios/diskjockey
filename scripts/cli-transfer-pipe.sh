@@ -203,8 +203,9 @@ make_image() {
 verb_available() { "$1" /nonexistent "$2" --help >/dev/null 2>&1; }
 
 # release_of FORMAT — the tag the verified install measured, from its own
-# releases.tsv, so a red cell names the release it was measured on.
-release_of() { awk -F'\t' -v r="rust-fs-$1" '$1 == r { print $2 }' "$STATE/tools/releases.tsv" 2>/dev/null; }
+# releases.tsv, whose first column is the owner/name repository, so a red
+# cell names the release it was measured on.
+release_of() { awk -F'\t' -v r="antimatter-studios/rust-fs-$1" '$1 == r { print $2 }' "$STATE/tools/releases.tsv" 2>/dev/null; }
 
 # awaiting TOOL OPTION — the work that provides the option, from the table.
 awaiting() {
