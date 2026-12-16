@@ -28,6 +28,8 @@ Because DiskJockey installs a File Provider extension and FSKit extensions, macO
 | EROFS | `DiskJockeyEROFS` | read-only | |
 | SquashFS | `DiskJockeySQUASHFS` | read-only | |
 
+**Use XFS read-only with the current driver.** The pinned `rust-fs-xfs` 0.14.2 can lose data on writes, including after a normal unmount. See the [upstream release warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2).
+
 An XFS or bcachefs volume can be mounted read-only with `ro`, or FSKit's `--rdonly`, and a read-only mount answers every change with `EROFS`. XFS mounts read-only on v4, on read-only hardware, and when the log holds records the driver has not applied. A bcachefs write at an offset rewrites the whole file, because the driver's C ABI replaces a file's contents.
 
 Each extension links one static library built from published crates: the filesystem's driver ([rust-fs-ext4](https://github.com/antimatter-studios/rust-fs-ext4), [rust-fs-ntfs](https://github.com/antimatter-studios/rust-fs-ntfs), [rust-fs-xfs](https://github.com/antimatter-studios/rust-fs-xfs), [rust-fs-bcachefs](https://github.com/antimatter-studios/rust-fs-bcachefs), [rust-fs-btrfs](https://github.com/antimatter-studios/rust-fs-btrfs), [rust-fs-erofs](https://github.com/antimatter-studios/rust-fs-erofs), [rust-fs-squashfs](https://github.com/antimatter-studios/rust-fs-squashfs)), [rust-fs-core](https://github.com/antimatter-studios/rust-fs-core), and the disk-image readers. A disk or partition that appears on the system, such as a USB stick, an SD card or an `hdiutil attach`, is offered to every extension by DiskArbitration and mounts through the one whose driver recognises it.
@@ -100,7 +102,7 @@ As of 2026-10-14:
 ## Tested
 
 - **The drivers** are tested in their own repositories, each against independent oracles for its format rather than against itself. For ext4 that means e2fsprogs and the Linux kernel in a test VM, plus lwext4 as a third implementation; for NTFS, the canonical Windows tooling on Windows CI.
-- **XFS v5 releases** are gated by a [signed macOS validation job](docs/xfs-v5-release-validation.md) that mounts, writes, remounts, checks and repairs through the FSKit extension and compares the results with Linux oracle evidence.
+- **XFS v5 release validation** uses a [signed macOS job](docs/xfs-v5-release-validation.md) that mounts, writes, remounts, checks and repairs through the FSKit extension and compares the results with Linux oracle evidence. The signed certification run is still outstanding.
 - **The app** is built and tested on macOS for every pull request:
   - `Build & Test` builds the app and runs `DiskJockeyTests` with `xcodebuild`.
   - `Library tests` runs `DiskJockeyLibraryTests` with `swift test`.

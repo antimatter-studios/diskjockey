@@ -53,6 +53,21 @@ resolved `rust-fs-xfs` and `dj-xfs-bundle` versions, the checkout commit, the
 macOS version and the receipt in `release.json`. Review the remote GitHub
 check conclusions using the URLs in the receipt.
 
+### Status of the current driver pin
+
+As of 2026-12-16, `rust-fs-xfs` 0.14.2 is the newest stable release and the
+version resolved by `dj-xfs-bundle` 0.0.0. The crate digest in the release
+asset and crates.io index matches `Cargo.lock`. The tag's CI and release
+workflows passed at `ad57ea8aab48abe245b1ae5ffbd55cafbf22a697`, including the
+Linux oracle jobs and tool attestation. [Tag CI](https://github.com/antimatter-studios/rust-fs-xfs/actions/runs/39024704986) · [Release workflow](https://github.com/antimatter-studios/rust-fs-xfs/actions/runs/39024705205)
+
+The upstream release notes warn that 0.14.2 can lose data on writes. They
+report that Linux could open 60 of 200 files after a normal unmount and that
+subsequent writes could overwrite file data without reporting an error.
+Release certification needs a published driver with independently verified
+fixes for the reported write defects, followed by the signed eight-case
+application run with that driver. [Upstream release warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2)
+
 ## Runner prerequisites
 
 - macOS 26, Xcode, Python 3.11 or newer, an interactive logged-in GUI session,
