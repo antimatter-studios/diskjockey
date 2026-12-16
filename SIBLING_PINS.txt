@@ -64,4 +64,4 @@ rust-fs-xfs          v0.14.2
 rust-fs-btrfs        v0.10.2
 rust-fs-bcachefs     v0.4.2
 rust-fs-erofs        v0.4.1
-rust-fs-squashfs     v0.4.0
+rust-fs-squashfs     v0.5.0
