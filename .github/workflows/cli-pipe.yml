@@ -27,6 +27,15 @@ on:
   pull_request:
     paths:
       - scripts/cli-pipe.sh
+      - scripts/cli-capability-matrix.sh
+      - scripts/cli-capability-rows.awk
+      - scripts/install-cli-capabilities.sh
+      - scripts/*-capability-fixture.sh
+      - scripts/oracles/bcachefs-capability-setup.sh
+      - scripts/tests/cli-pipe.sh
+      - fs-linux-test-harness-cli-capabilities.toml
+      - docs/constellation/cli-capability-matrix.tsv
+      - SIBLING_PINS.txt
       - scripts/quiet-run.sh
       - .github/workflows/cli-pipe.yml
 
@@ -101,6 +110,79 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs-cli-pipe-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/logs/
+          retention-days: 7
+          if-no-files-found: warn
+
+  # One Linux x86_64 job covers all seven drivers. The independent oracles
+  # and bcachefs kernel guest are available here. The other jobs retain the
+  # macOS and Linux pipe checks regardless of the matrix outcome.
+  cli-capabilities-linux:
+    name: CLI capabilities (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FLTH_CONFIG: fs-linux-test-harness-cli-capabilities.toml
+      FLTH_ENGINE: qemu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install reference image tools
+        run: |
+          mkdir -p tmp/logs
+          {
+            sudo apt-get update -q
+            sudo apt-get install -y -q e2fsprogs ntfs-3g xfsprogs btrfs-progs erofs-utils squashfs-tools attr jq
+          } > tmp/logs/capability-tools.log 2>&1
+
+      - name: Build and verify six independent seeds
+        run: |
+          mkdir -p tmp/capability-images
+          for fs in ext4 ntfs xfs btrfs erofs squashfs; do
+            bash "scripts/$fs-capability-fixture.sh" --dest "tmp/capability-seeds/$fs" > "tmp/logs/$fs-capability-seed.log" 2>&1
+            cp --sparse=always "tmp/capability-seeds/$fs/$fs.img" tmp/capability-images/
+          done
+          cp tmp/capability-seeds/ext4/payload.bin tmp/capability-images/
+
+      - name: Check out the pinned Linux VM harness
+        run: |
+          ref=$(awk '$1 == "fs-linux-test-harness" { print $2 }' SIBLING_PINS.txt)
+          test -n "$ref"
+          git clone --quiet --depth 1 --branch "$ref" \
+            https://github.com/antimatter-studios/fs-linux-test-harness.git ../fs-linux-test-harness
+
+      - name: Install the harness's virtiofsd
+        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@98470534972c7b3e01bd81723bb89a0912acfa0a # v0.15.0
+
+      - name: Set up KVM and QEMU
+        run: ../fs-linux-test-harness/scripts/ci-setup-linux.sh > tmp/logs/capability-kvm.log 2>&1
+
+      - name: Build and verify the bcachefs seed in the kernel guest
+        run: |
+          vm=../fs-linux-test-harness/scripts/vm.sh
+          guest_command=$(cat <<'GUEST'
+          set -eu
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          bash /repo/scripts/bcachefs-capability-fixture.sh --dest "$work/seed" --kernel
+          cp --sparse=always "$work/seed/bcachefs.img" /share/bcachefs.img
+          (cd "$work/seed" && sha256sum bcachefs.img) > /share/bcachefs.sha256
+          GUEST
+          )
+          "$vm" session "$vm" run "$guest_command" > tmp/logs/bcachefs-capability-seed.log 2>&1
+          cp --sparse=always tmp/cli-capabilities-share/bcachefs.img tmp/capability-images/
+          (cd tmp/capability-images && sha256sum -c ../cli-capabilities-share/bcachefs.sha256) >> tmp/logs/bcachefs-capability-seed.log 2>&1
+
+      - name: Replay all pinned capability cells
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images tmp/capability-images
+
+      - name: Keep capability logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cli-capabilities-linux-${{ github.run_id }}-${{ github.run_attempt }}
           path: tmp/logs/
           retention-days: 7
           if-no-files-found: warn

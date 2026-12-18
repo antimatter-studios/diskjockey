@@ -6,6 +6,11 @@ matrix is checked for missing inputs before any operation runs. Output goes
 through this repository's `quiet-run.sh` to
 `tmp/logs/cli-capability-matrix.log`; `--verbose` also streams it.
 
+If a standard seed such as `ext4.img` is missing, the log prints the
+fixture command that builds and verifies it. Run that command with a new
+directory and pass the directory to `--images`. Each fixture command
+names the installation command for any missing reference builder.
+
 The first line is exactly these five tab-separated fields (`\t` below
 denotes an actual tab):
 
@@ -62,6 +67,56 @@ For a persistent installation, use
 `bash scripts/install-cli-capabilities.sh --dest NEW_DIR`; it refuses an
 existing destination and writes `NEW_DIR/releases.tsv` plus `NEW_DIR/bin`.
 `--pins FILE` selects an alternate pins file for installer guards.
+
+## Running a published table
+
+Run `bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images DIR`
+to check all 84 cells. Prepare each independent seed in its own build
+directory, then copy its `<filesystem>.img` and the shared `payload.bin`
+into `DIR`. Published mode validates the seven filesystem rows and all
+12 `0@tag` or `3@tag` cells per row against `SIBLING_PINS.txt` before
+downloading anything. It always installs all seven attested releases.
+
+The checker uses `/data.bin` for stat, removal, truncate, positioned write,
+xattrs and stream enumeration. It lists the root recursively, removes
+`/empty`, renames `/mv-src.txt` to `/moved.txt`, creates a hard link to
+`/link-target.txt` and a relative symbolic link to `data.bin`, and creates
+`/empty/new/child` with its parent. Truncate uses 4096 bytes, write reads
+`payload.bin` at file offset 1, and xattr reads `user.capability`.
+For `fs.bcachefs`, the `ls --recursive` cell invokes `tree /`.
+Each invocation gets its own fresh image copy and uses the existing
+exit-status, JSON refusal and byte-comparison checks.
+
+### CLI pipe workflow
+
+The advisory CLI pipe workflow's Linux x86_64 capability job builds a fresh
+seed for each of the seven drivers before replay. Six seeds use reference
+tools on the Ubuntu runner. The bcachefs seed uses bcachefs-tools 1.39.7
+in the pinned harness's disposable Debian 13 guest. The guest verifies it
+with userspace fsck and a read-only kernel mount before exporting it to the
+runner. The job fails when a required builder or kernel module is
+unavailable.
+
+Replay uses the executor's 200-line and 30,000-byte output ceiling and
+keeps `tmp/logs/` as an artifact, including fixture and replay diagnostics
+on failure. This ceiling is provisional until a complete released-tool run
+passes. The job fails if the published TSV is missing or incomplete.
+The existing macOS and Linux pipe jobs run independently of the replay.
+
+## Measuring a candidate table
+
+Run `bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
+with the same independently prepared images and payload. The executor uses
+the same 84 operations as published-table replay and verifies the attestation
+of each pinned release before running any driver. It records an observed
+exit 0 or a validated refusal (exit 3) with the pinned tag. The log retains
+the release provenance and the outcome of each attempted invocation.
+
+A missing fixture, a usage error or a failed refusal check leaves the
+affected cells empty and fails the run. The output includes all seven rows,
+so the empty cells show exactly which measurements still need evidence.
+Publish the candidate at `docs/constellation/cli-capability-matrix.tsv` after
+the measurement command succeeds.
 
 ## The ext4 seed
 
@@ -200,6 +255,55 @@ seed has no other subvolume or snapshot. The seed is a sparse 256 MiB file
 with mkfs.btrfs's defaults for one device, and `--rootdir` keeps the staged
 files' owner, so the files belong to the CI user, not root.
 
+## The bcachefs seed
+
+For the kernel-verified seed, run
+`bash scripts/bcachefs-capability-fixture.sh --dest NEW_DIR --kernel` as root
+in a disposable Linux guest with a compatible bcachefs kernel and
+`bcachefs-tools`, `util-linux`, `acl`, and `attr`. Load the module with
+`modprobe bcachefs` before running the builder. The builder checks for
+kernel support before formatting and requires a read-only bcachefs loop
+mount. The dedicated shell guard exercises missing formatter and missing
+kernel failures.
+
+The reference formatter imports a staged tree into a sparse 256 MiB
+`bcachefs.img`. After `bcachefs fsck -f -n -K`, the builder verifies file
+bytes, the empty directory, the hard link, the symlink, and
+`user.capability=seed` through the mounted filesystem. It publishes the
+image and `payload.bin` after unmounting. This fixture has no named streams.
+
+For local diagnostics, omit `--kernel` to verify the seed through the
+reference userspace FUSE mount. That mode requires FUSE-enabled
+`bcachefs-tools`, `fuse3`, and a runner with access to `/dev/fuse`.
+
+### Kernel verification from 2026-12-15
+
+In a disposable x86_64 QEMU/KVM guest running Debian's
+`6.12.118+deb13-amd64` kernel, bcachefs-tools 1.39.7 built and checked a
+seed with `bash scripts/bcachefs-capability-fixture.sh --dest /tmp/dj641-seed --kernel`.
+The builder exited 0 after verifying the file bytes, links, xattr, and
+empty directory through the read-only kernel mount. The exported
+`bcachefs.img` matched the guest's SHA-256
+`69fd32ecd2980ec1bdc27581883512529da96d67986ff76297c4b2303e4b03e8`.
+
+Measurement with that exact image and all six other independent seeds
+invoked all 84 operations using the seven attested Linux x86_64 release
+archives. The collection recorded four successes and five validated
+refusals. The remaining 75 invocations returned usage exit 2, so the
+candidate was incomplete and collection exited 1.
+
+On the kernel-verified seed, `fs.bcachefs` v0.4.2 succeeded at `stat` and
+recursive listing via `tree`. It refused `rm`, `rmdir`, `mv` and both
+forms of `ln` with exit 3, empty stdout, one JSON error on stderr and a
+byte-identical image copy for every refusal. The reference
+`bcachefs list -b inodes` reported `hash_type=siphash_old` for the
+root directory, which the released driver's `rm` reports as an unknown
+string hash. The earlier FUSE-verified seed yielded exit 0 for those
+five operations. Keep the fixture construction environment with the
+measurement because the reference formatter can consult the running
+kernel when choosing the on-disk format.
+[Driver tracking issue](https://github.com/antimatter-studios/rust-fs-bcachefs/issues/867).
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`
@@ -280,6 +384,4 @@ files belong to the CI user, not root.
 This is the execution layer of #387 (#401) and its verified release
 installation layer (#488, part of #402). Independent fixture builders are
 tracked in #489–#495, and the measured seven-driver capability TSV in #496.
-#403 owns CLI pipe workflow coverage and the measured output budget. Until
-those follow-ups land, this checker does not establish that any released
-driver implements a particular verb.
+#403 owns CLI pipe workflow coverage and the measured output budget.

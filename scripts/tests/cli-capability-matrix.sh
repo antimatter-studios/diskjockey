@@ -178,6 +178,41 @@ cp "$ROOT/SIBLING_PINS.txt" "$sandbox/duplicate-pins"
 printf 'rust-fs-ext4 v99.0.0\n' >> "$sandbox/duplicate-pins"
 STUB_PINS="$sandbox/duplicate-pins"; install_case duplicate-pin 1 'SIBLING_PINS'
 STUB_PINS="$ROOT/SIBLING_PINS.txt"
+
+# A missing reference builder must stop fixture preparation and the missing
+# seed must stop the installed matrix before release download or execution.
+mkdir "$sandbox/no-builders"
+while read -r driver builder install_hint; do
+    fixture_task="scripts/$driver-capability-fixture.sh --dest NEW_DIR"
+    dest="$sandbox/without-$driver"
+    rc=0
+    PATH="$sandbox/no-builders" "$BASH" "$ROOT/scripts/$driver-capability-fixture.sh" --dest "$dest" \
+        > "$sandbox/builder.out" 2>&1 || rc=$?
+    if [ "$rc" = 1 ] && [ ! -e "$dest" ] \
+        && grep -qF "missing $builder; install $install_hint" "$sandbox/builder.out"; then
+        ok "$driver refuses a missing builder and names how to install it"
+    else fail "$driver missing-builder check exited $rc: $(head -2 "$sandbox/builder.out")"; fi
+
+    header
+    printf 'fs.%s\t%s.img\t0\t-\tstat\t/data.bin\n' "$driver" "$driver" >> "$matrix"
+    : > "$STUB_LOG"
+    rc=0
+    QUIET_LOG_DIR="$sandbox/log-$driver-missing-seed" bash "$SCRIPT" --matrix "$matrix" \
+        --images "$sandbox/images" --install > "$sandbox/missing-seed.out" 2>&1 || rc=$?
+    if [ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] && [ ! -e "$STUB_EXEC" ] \
+        && grep -qF "$fixture_task" "$sandbox/log-$driver-missing-seed/cli-capability-matrix.log"; then
+        ok "$driver missing seed names its builder before any release activity"
+    else fail "$driver missing seed did not stop with the builder command"; fi
+done <<'BUILDERS'
+ext4 mke2fs e2fsprogs (apt-get install e2fsprogs)
+ntfs mkntfs ntfs-3g (apt-get install ntfs-3g)
+xfs mkfs.xfs xfsprogs (apt-get install xfsprogs)
+btrfs mkfs.btrfs btrfs-progs (apt-get install btrfs-progs)
+bcachefs bcachefs FUSE-enabled bcachefs-tools
+erofs mkfs.erofs erofs-utils (apt-get install erofs-utils)
+squashfs mksquashfs squashfs-tools (apt-get install squashfs-tools)
+BUILDERS
+
 header; row fs.ext4 0 ok
 rc=0
 QUIET_LOG_DIR="$sandbox/installed-run" bash "$SCRIPT" --matrix "$matrix" \
@@ -191,6 +226,92 @@ QUIET_LOG_DIR="$sandbox/refused-run" bash "$SCRIPT" --matrix "$matrix" \
     --images "$sandbox/images" --install > "$sandbox/refused-run.out" 2>&1 || rc=$?
 if [ "$rc" = 1 ] && [ ! -s "$STUB_EXEC" ]; then ok 'failed verification executes no matrix operation'
 else fail 'failed verification did not stop matrix execution'; fi
+
+# Replay a synthetic published table through the attested-installation path.
+# The double records literal arguments and checks that write receives stdin.
+cat > "$sandbox/package/libexec/driver" <<'SH'
+#!/usr/bin/env bash
+driver="${0##*/}"
+cmp -s "$1" "$ORIGINAL" || exit 1
+shift
+{
+    printf '%s' "$driver"
+    printf '\t%s' "$@"
+    printf '\n'
+} >> "$STUB_EXEC"
+if [ "$1" = write ] && [ "$(cat)" != 'write payload' ]; then exit 1; fi
+if [ "${STUB_USAGE:-}" = "$driver:$1" ]; then exit 2; fi
+if [ "$1" = streams ] && [ "$driver" != fs.ntfs ]; then
+    printf '{"error":"unsupported","code":3}\n' >&2
+    exit 3
+fi
+exit 0
+SH
+tar -czf "$STUB_ARCHIVE" -C "$sandbox/package" bin libexec
+STUB_MODE=good
+published="$sandbox/published.tsv"
+expected="$sandbox/expected.tsv"
+printf 'write payload\n' > "$sandbox/images/payload.bin"
+printf 'filesystem\tstat\tls --recursive\trm\trmdir\tmv\tln\tln -s\tmkdir --parents\ttruncate\twrite --at\txattr\tstreams\n' > "$published"
+for driver in $drivers; do
+    cp "$ORIGINAL" "$sandbox/images/$driver.img"
+    pin="$(awk -v repo="rust-fs-$driver" '$1==repo{print $2}' "$STUB_PINS")"
+    printf '%s' "$driver" >> "$published"
+    for ((cell = 1; cell <= 11; cell++)); do printf '\t0@%s' "$pin" >> "$published"; done
+    if [ "$driver" = ntfs ]; then printf '\t0@%s\n' "$pin"; else printf '\t3@%s\n' "$pin"; fi >> "$published"
+    while IFS= read -r args; do
+        if [ "$driver" = bcachefs ] && [ "$args" = $'ls\t--recursive\t/' ]; then
+            args=$'tree\t/'
+        fi
+        printf 'fs.%s\t%s\n' "$driver" "$args" >> "$expected"
+    done <<'ARGUMENTS'
+stat	/data.bin
+ls	--recursive	/
+rm	/data.bin
+rmdir	/empty
+mv	/mv-src.txt	/moved.txt
+ln	/link-target.txt	/new-hardlink
+ln	-s	data.bin	/new-symlink
+mkdir	--parents	/empty/new/child
+truncate	/data.bin	4096
+write	--at	1	/data.bin
+xattr	/data.bin	user.capability
+streams	/data.bin
+ARGUMENTS
+done
+
+run_published() {
+    local file="$1"
+    : > "$STUB_LOG"
+    : > "$STUB_EXEC"
+    QUIET_LOG_DIR="$sandbox/log-published" bash "$SCRIPT" --published "$file" \
+        --images "$sandbox/images" > "$sandbox/published.out" 2>&1
+}
+published_log="$sandbox/log-published/cli-capability-matrix.log"
+if run_published "$published" && cmp -s "$expected" "$STUB_EXEC" \
+    && grep -qF 'ran 84 capability operation(s) (matrix requires 84)' "$published_log"; then
+    ok 'the published table invokes all 84 cells with the expected operands'
+else fail "published replay did not run all expected operations: $(head -2 "$sandbox/published.out")"; fi
+if STUB_USAGE=fs.xfs:streams run_published "$published"; then
+    fail 'an exit 2 passed as an unsupported published cell'
+elif cmp -s "$expected" "$STUB_EXEC" && grep -qF 'fs.xfs streams exited 2, expected 3' "$published_log"; then
+    ok 'a usage error fails its published cell and all operations still run'
+else fail 'the usage error did not reach its published cell'; fi
+
+for invalid in missing-row empty-cell usage-cell untagged-cell stale-cell; do
+    case "$invalid" in
+        missing-row) awk -F '\t' '$1 != "bcachefs"' "$published" ;;
+        empty-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2=""} 1' "$published" ;;
+        usage-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{sub(/^0/, "2", $2)} 1' "$published" ;;
+        untagged-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2="0"} 1' "$published" ;;
+        stale-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2="0@v99.0.0"} 1' "$published" ;;
+    esac > "$sandbox/invalid.tsv"
+    if run_published "$sandbox/invalid.tsv"; then
+        fail "published $invalid passed validation"
+    elif [ ! -s "$STUB_LOG" ] && [ ! -s "$STUB_EXEC" ] && grep -q '^FAIL  ' "$published_log"; then
+        ok "published $invalid fails before downloading or executing any driver"
+    else fail "published $invalid was not rejected by table preflight"; fi
+done
 
 if [ "$fails" = 0 ]; then echo 'cli-capability-matrix: all checks passed'
 else echo "cli-capability-matrix: $fails check(s) failed" >&2; fi
