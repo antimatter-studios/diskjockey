@@ -57,6 +57,54 @@ else
     fail 'DiskJockeyVirtualDisk/README.md must record the measured reader boundary'
 fi
 
+# The dext target links no host reader archive and defines no POSIX, thread or
+# TLS replacement. Read the project graph, not only the source filenames.
+if python3 - "$ROOT" <<'PY'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+text = (root / 'DiskJockey.xcodeproj/project.pbxproj').read_text()
+objects = {}
+for match in re.finditer(r'^\t\t([A-Z0-9]{24}) /\*[^\n]*?\*/ = \{', text, re.M):
+    end = text.index('\n', match.end())
+    if not text[match.end():end].endswith('};'):
+        end = text.index('\n\t\t};', match.end())
+    objects[match[1]] = text[match.end():end]
+def value(body, key):
+    match = re.search(r'\b' + key + r'\s*=\s*([^;]+);', body)
+    return match[1].strip().strip('"') if match else ''
+def refs(body, key):
+    return re.findall(r'\b[A-Z0-9]{24}\b', value(body, key))
+targets = {value(body, 'name'): (oid, body) for oid, body in objects.items()
+           if value(body, 'isa') == 'PBXNativeTarget'}
+tid, target = targets['DiskJockeyVirtualDisk']
+for cid in refs(objects[refs(target, 'buildConfigurationList')[0]], 'buildConfigurations'):
+    config = objects[cid]
+    for key in ('LIBRARY_SEARCH_PATHS', 'OTHER_LDFLAGS', 'OTHER_LIBTOOLFLAGS'):
+        settings = value(config, key)
+        assert 'dj_agent_image_reader' not in settings, key + ' links the host reader'
+        assert 'rust_img' not in settings and 'rust-img' not in settings, key + ' links the Rust reader'
+        assert 'Security' not in settings, key + ' links Security into the dext'
+for pid in refs(target, 'buildPhases'):
+    phase = objects[pid]
+    if value(phase, 'isa') != 'PBXSourcesBuildPhase':
+        continue
+    for bid in refs(phase, 'files'):
+        ref = objects[refs(objects[bid], 'fileRef')[0]]
+        name = value(ref, 'path')
+        path = root / name if (root / name).exists() else root / 'DiskJockeyVirtualDisk' / name
+        source = path.read_text()
+        for forbidden in ('DJAgentImageReader', 'dj_agent_image_read', 'dj_agent_qcow2_open',
+                          'dj_agent_vhdx_open', 'dj_agent_image_close', 'DKRustStubs',
+                          '__tlv_bootstrap', 'pthread_create', 'pthread_mutex',
+                          'malloc', 'pread', 'open('):
+            assert forbidden not in source, name + ' uses ' + forbidden
+PY
+then
+    ok 'the dext target links no image reader and defines no POSIX, thread or TLS substitute'
+else
+    fail 'the dext target links an image reader or defines a POSIX, thread or TLS substitute'
+fi
+
 if [ "$fails" -eq 0 ]; then
     echo 'driverkit-reader-boundary: all checks passed'
 fi
