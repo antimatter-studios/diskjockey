@@ -59,7 +59,7 @@ fs-linux-test-harness v0.15.0
 # why rust-fs-erofs stays at v0.4.1 while v0.6.0 is published: the bundle
 # cannot move yet (diskjockey#600).
 rust-fs-ext4         v0.9.0
-rust-fs-ntfs         v0.10.2
+rust-fs-ntfs         v0.12.0
 rust-fs-xfs          v0.14.2
 rust-fs-btrfs        v0.12.0
 rust-fs-bcachefs     v0.4.2
