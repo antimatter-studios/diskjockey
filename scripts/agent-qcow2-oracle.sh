@@ -33,8 +33,12 @@ assert virtual == os.stat(root + '/expected.raw').st_size
 assert virtual != os.stat(root + '/image.data').st_size
 PY
 ( cd "$ROOT/rust-bundles/dj-agent-image-reader" && cargo build --locked )
+libraries=(-lpthread -ldl -lm)
+if [ "$(uname -s)" = Darwin ]; then
+    libraries+=(-framework Security -framework CoreFoundation -liconv -lresolv)
+fi
 cc -std=c11 -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror \
     -I "$ROOT/DiskJockeyAgent" "$ROOT/scripts/tests/fixtures/agent-qcow2-reader.c" \
     "$ROOT/rust-bundles/dj-agent-image-reader/target/debug/libdj_agent_image_reader.a" \
-    -framework Security -framework CoreFoundation -liconv -lresolv -lpthread -ldl -lm -o "$WORK/oracle"
+    "${libraries[@]}" -o "$WORK/oracle"
 "$WORK/oracle" "$WORK/image.data" "$WORK/expected.raw" "$WORK/overlay.data"
