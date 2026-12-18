@@ -71,8 +71,10 @@ remote is a failed preflight, not a clone.
 
 As reconciled from the checked-out siblings and their canonical GitHub
 repositories on 2026-09-15, the product project contains DiskJockey plus these
-sixteen modules (rust-fs-bcachefs since 2026-10-06), and (since 2026-09-26) the two test harnesses the drivers'
-oracles run in. Use this only to create/reconcile the project’s stored list;
+fifteen modules (rust-fs-bcachefs since 2026-10-06; rust-blk-probe retired
+with its archived repository, its code moved to rust-disk-partitions), and
+(since 2026-09-26) the two test harnesses the drivers' oracles run in. Use
+this only to create/reconcile the project’s stored list;
 after that, the stored project scope and the preflight above control the run.
 
 | directory | canonical repository / clone URL |
@@ -92,7 +94,6 @@ after that, the stored project scope and the preflight above control the run.
 | `rust-img-vmdk` | `https://github.com/antimatter-studios/rust-img-vmdk.git` |
 | `rust-disk-partitions` | `https://github.com/antimatter-studios/rust-disk-partitions.git` |
 | `rust-lzo1x` | `https://github.com/antimatter-studios/rust-lzo1x.git` |
-| `rust-blk-probe` | `https://github.com/antimatter-studios/rust-blk-probe.git` |
 | `go-networkfs` | `https://github.com/antimatter-studios/go-networkfs.git` |
 | `fs-windows-test-harness` | `https://github.com/antimatter-studios/fs-windows-test-harness.git` |
 | `fs-linux-test-harness` | `https://github.com/antimatter-studios/fs-linux-test-harness.git` |

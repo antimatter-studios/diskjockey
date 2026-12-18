@@ -47,7 +47,6 @@ antimatter-studios/ext4-win-driver
 antimatter-studios/fs-linux-test-harness
 antimatter-studios/fs-windows-test-harness
 antimatter-studios/go-networkfs
-antimatter-studios/rust-blk-probe
 antimatter-studios/rust-disk-partitions
 antimatter-studios/rust-fs-bcachefs
 antimatter-studios/rust-fs-btrfs
@@ -69,20 +68,20 @@ EOF
 LC_ALL=C sort -u "$AM_SCOPE_CALLS" > "$actual"
 
 if ! diff -u "$expected" "$actual"; then
-    echo "FAIL  overview did not fetch the exact 25-repository product scope" >&2
+    echo "FAIL  overview did not fetch the exact 24-repository product scope" >&2
     exit 1
 fi
 
 calls="$(wc -l < "$AM_SCOPE_CALLS" | tr -d ' ')"
 unique="$(wc -l < "$actual" | tr -d ' ')"
-if [ "$calls" != 25 ] || [ "$unique" != 25 ]; then
-    echo "FAIL  expected 25 unique fetches, got $calls calls / $unique unique" >&2
+if [ "$calls" != 24 ] || [ "$unique" != 24 ]; then
+    echo "FAIL  expected 24 unique fetches, got $calls calls / $unique unique" >&2
     exit 1
 fi
 
 case "$output" in
-    *"no open issues in any of the 25 projects"*) ;;
-    *) printf 'FAIL  completion output does not state the 25-project scope:\n%s\n' "$output" >&2; exit 1 ;;
+    *"no open issues in any of the 24 projects"*) ;;
+    *) printf 'FAIL  completion output does not state the 24-project scope:\n%s\n' "$output" >&2; exit 1 ;;
 esac
 
 # Run again, beside a normal cache that already holds an answer for every

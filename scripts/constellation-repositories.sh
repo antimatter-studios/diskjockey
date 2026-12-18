@@ -22,7 +22,6 @@ CONSTELLATION_REPOSITORIES=(
     "rust-img-vmdk:antimatter-studios/rust-img-vmdk"
     "rust-disk-partitions:antimatter-studios/rust-disk-partitions"
     "rust-lzo1x:antimatter-studios/rust-lzo1x"
-    "rust-blk-probe:antimatter-studios/rust-blk-probe"
     "go-networkfs:antimatter-studios/go-networkfs"
     "fs-windows-test-harness:antimatter-studios/fs-windows-test-harness"
     "fs-linux-test-harness:antimatter-studios/fs-linux-test-harness"
