@@ -43,7 +43,7 @@ matrix or a run that stops short.
 Add `--install` to run with all seven filesystem CLIs from the exact tags in
 `SIBLING_PINS.txt`. This requires GitHub CLI with `gh attestation verify`
 and `--source-ref` support, plus `tar` and a SHA-256 tool (`sha256sum` or
-`shasum`). Supported hosts are darwin-arm64 and linux-x86_64. The installer
+`shasum`). Supported hosts are darwin-arm64, linux-x86_64 and linux-arm64. The installer
 downloads each tag's platform archive and verifies its signed digest,
 repository, shared `rust-fs-core/.github/workflows/release-cli.yml` signer,
 and `refs/tags/<tag>` source ref before extraction. It never executes a

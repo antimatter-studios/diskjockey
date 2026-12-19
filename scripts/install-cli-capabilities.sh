@@ -19,7 +19,8 @@ done
 case "$(uname -s)/$(uname -m)" in
     Darwin/arm64) platform=darwin-arm64 ;;
     Linux/x86_64) platform=linux-x86_64 ;;
-    *) die 'no release platform; use darwin-arm64 or linux-x86_64' ;;
+    Linux/aarch64) platform=linux-arm64 ;;
+    *) die 'no release platform; use darwin-arm64, linux-x86_64 or linux-arm64' ;;
 esac
 command -v gh >/dev/null 2>&1 || die 'missing gh; install GitHub CLI with attestation verification support'
 command -v tar >/dev/null 2>&1 || die 'missing tar; install tar to unpack verified releases'

@@ -139,6 +139,7 @@ chmod +x "$sandbox/bin/gh"
 case "$(uname -s)/$(uname -m)" in
     Darwin/arm64) export STUB_PLATFORM=darwin-arm64 ;;
     Linux/x86_64) export STUB_PLATFORM=linux-x86_64 ;;
+    Linux/aarch64) export STUB_PLATFORM=linux-arm64 ;;
     *) fail 'release guard needs a supported release platform'; export STUB_PLATFORM=unsupported ;;
 esac
 export STUB_LOG="$sandbox/release.log" STUB_EXEC="$sandbox/executed"
@@ -163,6 +164,28 @@ for driver in $drivers; do
     else fail "$driver lacks its pinned binary or provenance record"; fi
 done
 [ ! -f "$STUB_EXEC" ] || fail 'installation executes no driver'
+# A Linux ARM64 host installs the linux-arm64 archives rather than refusing
+# the host; an architecture with no release still fails, naming the platform.
+mkdir -p "$sandbox/arch-bin"
+cat > "$sandbox/arch-bin/uname" <<'SH'
+#!/bin/sh
+case "$1" in
+    -s) echo "${STUB_UNAME_OS:-Linux}" ;;
+    -m) echo "${STUB_UNAME_ARCH:-aarch64}" ;;
+    *) echo "${STUB_UNAME_OS:-Linux}" ;;
+esac
+SH
+chmod +x "$sandbox/arch-bin/uname"
+saved_platform="$STUB_PLATFORM" saved_path="$PATH"
+STUB_PLATFORM=linux-arm64 PATH="$sandbox/arch-bin:$PATH" STUB_UNAME_ARCH=aarch64
+install_case linux-arm64 0
+if [ -x "$sandbox/linux-arm64/bin/fs.ext4" ] \
+    && grep -qF -- '-linux-arm64.tar.gz' "$STUB_LOG" \
+    && ! grep -qF -- '-linux-x86_64.tar.gz' "$STUB_LOG"; then
+    ok 'Linux/aarch64 installs the linux-arm64 archives'
+else fail 'Linux/aarch64 did not install the linux-arm64 archives'; fi
+STUB_UNAME_ARCH=riscv64 install_case unsupported-arch 1 'no release platform'
+STUB_PLATFORM="$saved_platform" PATH="$saved_path"
 STUB_MODE=missing-asset; install_case missing-asset 1 'release asset'
 STUB_MODE=unverified; install_case unverified 1 'attestation'
 if grep -qF 'attestation verify' "$STUB_LOG"; then ok 'unverified archive reaches the attestation boundary'

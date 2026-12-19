@@ -213,7 +213,8 @@ install_tools() {
     case "$os/$arch" in
         Darwin/arm64)  platform=darwin-arm64 ;;
         Linux/x86_64)  platform=linux-x86_64 ;;
-        *) echo "cli-pipe: no released tarballs are built for $os/$arch (darwin-arm64 and linux-x86_64 are)"; return 1 ;;
+        Linux/aarch64) platform=linux-arm64 ;;
+        *) echo "cli-pipe: no released tarballs are built for $os/$arch (darwin-arm64, linux-x86_64 and linux-arm64 are)"; return 1 ;;
     esac
     command -v gh >/dev/null 2>&1 || { echo "cli-pipe: gh is not installed; it downloads each release and verifies its attestation"; return 1; }
     rm -rf "$dir"; mkdir -p "$dir/bin" "$dir/dl" || return 1
