@@ -107,17 +107,11 @@ has_option() {
 # here is a red run naming what it waits for, never a skipped cell.
 # tool      verb      option       provided by
 AWAITING='fs.bcachefs import --recursive bcachefs tree import, the shared tree sink (core 0.4.2) not wired in the released CLI
-fs.xfs      import --recursive XFS tree import, the shared tree sink (core 0.4.2) not wired in the released CLI
-fs.btrfs    import --recursive Btrfs tree import, the shared tree sink (core 0.4.2) not wired in the released CLI
 fs.ext4     import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
 fs.ntfs     import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
 fs.xfs      import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
 fs.btrfs    import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
 fs.bcachefs import --manifest the --manifest and --resume flags carry no released driver yet (core#265, core#266)
-fs.ext4     import --verify     the --verify file import carries no released ext4 CLI yet
-fs.ntfs     import --verify     the --verify file import carries no released ntfs CLI yet
-fs.xfs      import --verify     the --verify file import and a released export carry no released XFS CLI yet
-fs.btrfs    import --verify     the --verify file import carries no released Btrfs CLI yet
 fs.bcachefs import --verify     the --verify file import carries no released bcachefs CLI yet'
 
 # ---------------------------------------------------------------- install
@@ -226,17 +220,17 @@ single_leg() {
         fail "fs.$format's released import does not carry --verify, so no file is verified on the way in; $(awaiting "fs.$format" --verify)"
         return
     fi
-    if "fs.$format" "$image" import --verify "$STATE/work/src/large.bin" /t/large.bin >"$log" 2>&1; then
+    if "fs.$format" "$image" import --verify "$STATE/work/src/large.bin" /large.bin >"$log" 2>&1; then
         ok "fs.$format imports a file with --verify"
     else
         fail "fs.$format does not import a file with --verify (exit $?)$(why "$log")"
         return
     fi
-    if "fs.$format" "$image" export --verify /t/large.bin "$out" >>"$log" 2>&1; then
+    if "fs.$format" "$image" export --verify /large.bin "$out" >>"$log" 2>&1; then
         if [ "$(sha256 "$out")" = "$(sha256 "$STATE/work/src/large.bin")" ]; then
             ok "fs.$format exports the file it imported, byte for byte"; cells=$((cells + 1))
         else
-            fail "fs.$format exports /t/large.bin with SHA-256 $(sha256 "$out"), not the imported $(sha256 "$STATE/work/src/large.bin")"
+            fail "fs.$format exports /large.bin with SHA-256 $(sha256 "$out"), not the imported $(sha256 "$STATE/work/src/large.bin")"
         fi
     else
         fail "fs.$format does not export with --verify (exit $?)$(why "$log")"
@@ -283,7 +277,7 @@ refusal_leg() {
         fail "fs.$format $(release_of "$format") carries no import verb, so no refusal can be observed and its image is untouched; the release that carries the import the driver ships is what this cell waits for"
         return
     fi
-    "fs.$format" "$image" import --verify "$STATE/work/src/large.bin" /t/large.bin >"$log" 2>&1
+    "fs.$format" "$image" import --verify "$STATE/work/src/large.bin" /large.bin >"$log" 2>&1
     rc=$?
     case "$rc" in
         0) fail "fs.$format imports into a read-only format and exits 0" ;;
