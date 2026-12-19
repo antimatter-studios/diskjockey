@@ -265,34 +265,33 @@ install() {
 
 # One clean install per platform: each installs that platform's tarballs of
 # exactly the repositories its legs use.
-for plat in darwin:Darwin:arm64 linux:Linux:x86_64; do
-    p="${plat%%:*}" os="${plat#*:}"; os="${os%%:*}" arch="${plat##*:}"
-    case "$p" in darwin) label=darwin-arm64 ;; linux) label=linux-x86_64 ;; esac
-    install "good-$p" STUB_ATTEST=0 STUB_OS="$os" STUB_ARCH="$arch"
+for plat in darwin:Darwin:arm64:darwin:darwin-arm64 linux:Linux:x86_64:linux:linux-x86_64 linux-arm64:Linux:aarch64:linux:linux-arm64; do
+    IFS=: read -r name os arch p label <<< "$plat"
+    install "good-$name" STUB_ATTEST=0 STUB_OS="$os" STUB_ARCH="$arch"
     want_repos="$(repos_on "$p" | grep -c .)" want_tools="$(tools_on "$p" | grep -c .)"
     installed="$(grep -c '^installed .* attestation verified$' "$LOG" 2>/dev/null)"
     [ "$installed" = "$want_repos" ] && [ "$LINKED" = "$want_tools" ] \
-        && ok "$p: verified releases install: $installed repositories, $LINKED tools linked" \
-        || fail "$p: a clean install recorded $installed of $want_repos repositories and linked $LINKED of $want_tools tools: $(head -5 "$LOG" 2>/dev/null)"
-    other="$(grep 'release download' "$sandbox/gh-good-$p.log" | grep -v -- "-$label.tar.gz" | head -1)"
-    [ -z "$other" ] && ok "$p: every tarball asked for is the $label one" \
-        || fail "$p: the installer asked for another platform's tarball: $other"
+        && ok "$name: verified releases install: $installed repositories, $LINKED tools linked" \
+        || fail "$name: a clean install recorded $installed of $want_repos repositories and linked $LINKED of $want_tools tools: $(head -5 "$LOG" 2>/dev/null)"
+    other="$(grep 'release download' "$sandbox/gh-good-$name.log" | grep -v -- "-$label.tar.gz" | head -1)"
+    [ -z "$other" ] && ok "$name: every tarball asked for is the $label one" \
+        || fail "$name: the installer asked for another platform's tarball: $other"
     signed=0
     while read -r repo; do
         signer="$(signer_of "$repo")"
-        grep "attestation verify" "$sandbox/gh-good-$p.log" | grep -F -- "--repo $repo " | grep -qF -- "--signer-workflow $signer" \
-            && signed=$((signed + 1)) || fail "$p: $repo's tarball was not verified against $signer, the workflow that signs it"
+        grep "attestation verify" "$sandbox/gh-good-$name.log" | grep -F -- "--repo $repo " | grep -qF -- "--signer-workflow $signer" \
+            && signed=$((signed + 1)) || fail "$name: $repo's tarball was not verified against $signer, the workflow that signs it"
     done < <(repos_on "$p")
-    [ "$signed" = "$want_repos" ] && ok "$p: each tarball's attestation is checked against the workflow that signs it"
+    [ "$signed" = "$want_repos" ] && ok "$name: each tarball's attestation is checked against the workflow that signs it"
     # blk.probe is written out here rather than read from the script's tables:
     # this is the claim that it comes from where it now lives.
-    grep -qF "release download blk-probe-v1.10.0 --repo antimatter-studios/rust-disk-partitions --pattern rust-blk-probe-1.10.0-$label.tar.gz" "$sandbox/gh-good-$p.log" \
-        && ok "$p: blk.probe's tarball is the newest blk-probe-v release of rust-disk-partitions" \
-        || fail "$p: blk.probe's tarball is not rust-blk-probe-1.10.0-$label.tar.gz from rust-disk-partitions' blk-probe-v1.10.0: $(grep -F 'rust-blk-probe-' "$sandbox/gh-good-$p.log" | head -1)"
-    grep "attestation verify" "$sandbox/gh-good-$p.log" | grep -F -- "--repo antimatter-studios/rust-disk-partitions " \
+    grep -qF "release download blk-probe-v1.10.0 --repo antimatter-studios/rust-disk-partitions --pattern rust-blk-probe-1.10.0-$label.tar.gz" "$sandbox/gh-good-$name.log" \
+        && ok "$name: blk.probe's tarball is the newest blk-probe-v release of rust-disk-partitions" \
+        || fail "$name: blk.probe's tarball is not rust-blk-probe-1.10.0-$label.tar.gz from rust-disk-partitions' blk-probe-v1.10.0: $(grep -F 'rust-blk-probe-' "$sandbox/gh-good-$name.log" | head -1)"
+    grep "attestation verify" "$sandbox/gh-good-$name.log" | grep -F -- "--repo antimatter-studios/rust-disk-partitions " \
         | grep -qF -- "--signer-workflow antimatter-studios/rust-disk-partitions/.github/workflows/release-blk-probe.yml" \
-        && ok "$p: blk.probe's attestation is checked against release-blk-probe.yml" \
-        || fail "$p: blk.probe's attestation is not checked against rust-disk-partitions' release-blk-probe.yml"
+        && ok "$name: blk.probe's attestation is checked against release-blk-probe.yml" \
+        || fail "$name: blk.probe's attestation is not checked against rust-disk-partitions' release-blk-probe.yml"
 done
 
 install unattested STUB_ATTEST=1
