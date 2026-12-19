@@ -41,4 +41,17 @@ cc -std=c11 -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror \
     -I "$ROOT/DiskJockeyAgent" "$ROOT/scripts/tests/fixtures/agent-qcow2-reader.c" \
     "$ROOT/rust-bundles/dj-agent-image-reader/target/debug/libdj_agent_image_reader.a" \
     "${libraries[@]}" -o "$WORK/oracle"
+# Prove the guard fails on an injected offset error before trusting its pass.
+sed 's/dj_agent_image_read(reader, offsets\[i\], actual, sizeof(actual))/dj_agent_image_read(reader, offsets[i] + 1, actual, sizeof(actual))/' \
+    "$ROOT/scripts/tests/fixtures/agent-qcow2-reader.c" > "$WORK/mutated.c"
+grep -qF 'dj_agent_image_read(reader, offsets[i] + 1, actual, sizeof(actual))' "$WORK/mutated.c" ||
+    { echo "qcow2 oracle mutation did not shift the read offset" >&2; exit 1; }
+cc -std=c11 -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror \
+    -I "$ROOT/DiskJockeyAgent" "$WORK/mutated.c" \
+    "$ROOT/rust-bundles/dj-agent-image-reader/target/debug/libdj_agent_image_reader.a" \
+    "${libraries[@]}" -o "$WORK/mutated"
+if "$WORK/mutated" "$WORK/image.data" "$WORK/expected.raw" "$WORK/overlay.data" >/dev/null 2>&1; then
+    echo "qcow2 oracle accepted an injected offset error" >&2
+    exit 1
+fi
 "$WORK/oracle" "$WORK/image.data" "$WORK/expected.raw" "$WORK/overlay.data"

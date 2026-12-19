@@ -18,5 +18,11 @@ elif "$compiler" -std=c++17 -Wall -Wextra -Werror -pedantic \
 else
     fail 'pending read lifecycle does not build'
 fi
+if "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pedantic \
+    -I "$ROOT/DiskJockeyVirtualDisk" -I "$ROOT/DiskJockeyAgent" \
+    "$ROOT/scripts/tests/fixtures/agent-pending-detach.cpp" -o "$SANDBOX/detach"; then
+    if "$SANDBOX/detach"; then ok 'closing or detaching with pending reads releases the reader and backing descriptor';
+    else fail 'closing or detaching with pending reads did not fail every request and release resources'; fi
+else fail 'agent pending-read detach integration does not build'; fi
 if [ "$fails" -eq 0 ]; then echo 'driverkit-pending-reads: all checks passed'; fi
 exit "$((fails > 0))"

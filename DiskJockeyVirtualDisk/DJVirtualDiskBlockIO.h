@@ -41,6 +41,8 @@ public:
     ~DJBlockIO() { failAll(DJBlockIOResult::IOFailure); }
 
     uint64_t blockCount() const { return valid_ ? geometry_.byteLength / geometry_.blockSize : 0; }
+    /* The medium serves reads only; ReportWriteProtection publishes this. */
+    bool writeProtected() const { return true; }
     size_t pendingCount() const {
         size_t count = 0;
         for (const auto &slot : slots_) count += slot.token != 0;

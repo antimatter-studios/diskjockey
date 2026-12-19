@@ -248,7 +248,8 @@ kern_return_t IMPL(DJVirtualDiskDevice, ReportRemovability)
 
 kern_return_t IMPL(DJVirtualDiskDevice, ReportWriteProtection)
 {
-    if (!isWriteProtected) return kIOReturnBadArgument;
+    if (!isWriteProtected || !ivars->io || !ivars->io->writeProtected())
+        return kIOReturnBadArgument;
     *isWriteProtected = true;
     return kIOReturnSuccess;
 }
