@@ -118,6 +118,7 @@ void outOfRangeAndOverflowingReadsAreRefused() {
 void writesUnmapAndEmptyRequestsNeverReachTheBackend() {
     Backend b;
     IO io(geometry(0, 8 * kMiB), backend(b));
+    assert(io.writeProtected());
     Done d;
     assert(io.submit(DJBlockIOKind::Write, 0, 1, done, &d) == DJBlockIOResult::ReadOnly);
     assert(io.submit(DJBlockIOKind::Unmap, 0, 1, done, &d) == DJBlockIOResult::ReadOnly);

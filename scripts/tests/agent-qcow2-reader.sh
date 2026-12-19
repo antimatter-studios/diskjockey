@@ -26,6 +26,8 @@ check 'rust-img-qcow2' "$ROOT/rust-bundles/dj-agent-image-reader/Cargo.toml" \
     "the agent reader links the published qcow2 reader" "the agent reader does not depend on rust-img-qcow2"
 check 'agent-qcow2-oracle.sh' "$ROOT/.github/workflows/ci.yml" \
     "CI runs the qcow2 oracle" "CI does not run scripts/agent-qcow2-oracle.sh"
+check 'accepted an injected offset error' "$ROOT/scripts/agent-qcow2-oracle.sh" \
+    "the qcow2 oracle rejects an injected offset error" "the qcow2 guard does not prove an injected offset error fails"
 if ! bash "$ROOT/scripts/agent-qcow2-oracle.sh"; then
     fail "qcow2 fixture oracle failed"
 fi
