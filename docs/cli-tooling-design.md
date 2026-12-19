@@ -927,7 +927,7 @@ Releases** with sha256 (see `chore.rb`), not build-from-source. Tarballs
 are named for the crate — `am-fs-btrfs-0.8.0-darwin-arm64.tar.gz` —
 with the tools inside: artifact named for the source, binary named for
 the user, and no extra dot for a filename parser to trip over. Targets:
-`darwin-arm64` and `linux-x86_64`.
+`darwin-arm64`, `linux-x86_64` and `linux-arm64`.
 
 ### The tarball is the contract; the formula is a template
 
