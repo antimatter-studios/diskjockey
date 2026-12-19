@@ -1,0 +1,39 @@
+# Every cell of the cross-driver transfer contract (#616, from #379 and
+# #389), one row per format and operation, with the release it was measured
+# on.
+#
+# `status` is what the released tool answers: 0 where it does the operation,
+# 3 where it refuses it because the volume's state or the format's write
+# support does not allow it, and `?` where the cell has not been measured
+# yet — the release that carries the option is not published. Never 2: a
+# usage error is not a refusal, and a cell holding 2 is a defect in the
+# contract, not a limitation of the format.
+#
+# `release` is the rust-fs-<format> CLI release the cell was measured on,
+# the same tag SIBLING_PINS.txt names, or `-` while nothing is published
+# that carries the option. scripts/cli-transfer-pipe.sh measures these cells
+# against the installed releases, and it fails, naming the release it waits
+# for, when a cell is `?` for a reason that has landed.
+format	operation	status	release
+ext4	single-file import with --verify	3	v0.9.0
+ext4	single-file export with --verify	?	-
+ext4	generated tree import with --recursive	?	-
+ext4	generated tree export with --recursive	?	-
+ext4	import with --manifest and resume	?	-
+ntfs	single-file import with --verify	0	v0.12.0
+ntfs	single-file export with --verify	0	v0.12.0
+ntfs	generated tree import with --recursive	?	-
+ntfs	generated tree export with --recursive	?	-
+ntfs	import with --manifest and resume	?	-
+xfs	single-file import with --verify	0	v0.15.0
+xfs	single-file export with --verify	0	v0.15.0
+xfs	generated tree import with --recursive	0	v0.15.0
+xfs	generated tree export with --recursive	0	v0.15.0
+btrfs	single-file import with --verify	0	v0.12.0
+btrfs	single-file export with --verify	0	v0.12.0
+btrfs	generated tree import with --recursive	0	v0.12.0
+btrfs	generated tree export with --recursive	0	v0.12.0
+bcachefs	single-file import with --verify	?	-
+bcachefs	single-file export with --verify	?	-
+erofs	import into a read-only format refuses with 3	?	-
+squashfs	import into a read-only format refuses with 3	0	v0.6.0

@@ -223,9 +223,9 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-squashfs"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27893621c7c2ced227ea202a3da707b1122dc97f271ab68bbfd269dfda09a9b8"
+checksum = "b1805d75be916ce5a62a5fec3d55c0bb04c73c7a80ef7f897a8cf4770e39a242"
 dependencies = [
  "flate2",
  "lru",
