@@ -6,3 +6,9 @@
   VMDK readers share `rust-fs-core` 0.7.1 with the driver.
 - The SquashFS extension uses `rust-fs-squashfs` 0.6.0, whose import
   refuses with 3 before opening the image or its source.
+
+### Fixed
+
+- The transfer check imports a single file at the image root, where the
+  directory exists, and the capabilities table records the releases each
+  measured cell answers on.

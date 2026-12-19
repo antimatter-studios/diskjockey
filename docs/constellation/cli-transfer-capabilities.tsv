@@ -15,23 +15,25 @@
 # against the installed releases, and it fails, naming the release it waits
 # for, when a cell is `?` for a reason that has landed.
 format	operation	status	release
-ext4	single-file import with --verify	0	v0.8.0
-ext4	single-file export with --verify	0	v0.8.0
-ext4	generated tree import with --recursive	0	v0.8.0
-ext4	generated tree export with --recursive	0	v0.8.0
+ext4	single-file import with --verify	3	v0.9.0
+ext4	single-file export with --verify	?	-
+ext4	generated tree import with --recursive	?	-
+ext4	generated tree export with --recursive	?	-
 ext4	import with --manifest and resume	?	-
-ntfs	single-file import with --verify	0	v0.10.2
-ntfs	single-file export with --verify	0	v0.10.2
-ntfs	generated tree import with --recursive	0	v0.10.2
-ntfs	generated tree export with --recursive	0	v0.10.2
+ntfs	single-file import with --verify	0	v0.12.0
+ntfs	single-file export with --verify	0	v0.12.0
+ntfs	generated tree import with --recursive	?	-
+ntfs	generated tree export with --recursive	?	-
 ntfs	import with --manifest and resume	?	-
-xfs	single-file import with --verify	?	-
-xfs	single-file export with --verify	?	-
-xfs	generated tree import with --recursive	?	-
-btrfs	single-file import with --verify	?	-
-btrfs	single-file export with --verify	?	-
-btrfs	generated tree import with --recursive	?	-
+xfs	single-file import with --verify	0	v0.15.0
+xfs	single-file export with --verify	0	v0.15.0
+xfs	generated tree import with --recursive	0	v0.15.0
+xfs	generated tree export with --recursive	0	v0.15.0
+btrfs	single-file import with --verify	0	v0.12.0
+btrfs	single-file export with --verify	0	v0.12.0
+btrfs	generated tree import with --recursive	0	v0.12.0
+btrfs	generated tree export with --recursive	0	v0.12.0
 bcachefs	single-file import with --verify	?	-
 bcachefs	single-file export with --verify	?	-
-erofs	import into a read-only format refuses with 3	0	v0.4.1
-squashfs	import into a read-only format refuses with 3	0	v0.4.0
+erofs	import into a read-only format refuses with 3	?	-
+squashfs	import into a read-only format refuses with 3	0	v0.6.0
