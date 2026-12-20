@@ -41,6 +41,11 @@
 #                path that does not exist, fails with the contract's JSON
 #                error on stderr, and its "kind" is "not_found" (#532): a
 #                released tool whose error lacks the kind fails the run.
+#   refused      each released writable fs.<fs> is asked for two namespace
+#                operations the volume's state forbids: mkdir of an existing
+#                name and rmdir of a directory that is not empty. Both must
+#                exit 4 and leave the image byte-identical, compared with a
+#                copy taken before (#414). Exit 1, 2 or 3 is not a refusal.
 #
 # INSTALLED FROM RELEASES, VERIFIED. Each tool comes from its repository's
 # latest GitHub release, the platform's tarball, refused unless its
@@ -410,6 +415,8 @@ probe_leg() {
             || fail "$name: $tool read the file at the wrong offset $((start + 4096)), so this leg cannot tell a broken link from a working one"
         # A missing path is named as one, once per tool, through the raw disk.
         [ "$name" = raw ] && missing_path_kind "$name" "$tool" "$start" "$raw"
+        # Writable tools refuse an existing name and a non-empty directory with 4.
+        [ "$name" = raw ] && writable_kind "$got_kind" && refused_namespace "$name" "$tool" "$start" "$raw"
     done <<EOF
 $LAYOUT_HERE
 EOF
@@ -431,6 +438,51 @@ missing_path_kind() {
         ok "$name: $tool --offset $off read $missing fails with kind not_found"
     else
         fail "$name: $tool --offset $off read $missing fails with kind '$kind', not not_found: $(head -c 200 "$WORK/nf.err" | tr '\n' ' ')"
+    fi
+}
+
+# writable_kind KIND — KIND is a writable fs.<fs> the layout holds.
+writable_kind() {
+    case "$1" in ext4|ntfs|xfs|btrfs|bcachefs) return 0 ;; *) return 1 ;; esac
+}
+
+# refused_namespace NAME TOOL OFFSET IMAGE — TOOL maps the namespace
+# refusals the volume's state causes to exit 4 (#414). A directory holding
+# a child is made through TOOL itself; mkdir of its existing name and rmdir
+# of it not empty must both exit 4 and leave IMAGE byte-identical.
+refused_namespace() {
+    local name="$1" tool="$2" off="$3" image="$4" dir=/cli-pipe-refused \
+          before="$WORK/refused-before.img" rc
+    "$tool" --offset "$off" "$image" mkdir "$dir" > "$WORK/refused.out" 2> "$WORK/refused.err"; rc=$?
+    if [ "$rc" != 0 ]; then
+        fail "$name: $tool --offset $off mkdir $dir exited $rc, not 0$(why "$WORK/refused.err")"
+        return
+    fi
+    "$tool" --offset "$off" "$image" mkdir "$dir/child" > "$WORK/refused.out" 2> "$WORK/refused.err"; rc=$?
+    if [ "$rc" != 0 ]; then
+        fail "$name: $tool --offset $off mkdir $dir/child exited $rc, not 0$(why "$WORK/refused.err")"
+        return
+    fi
+    cp "$image" "$before" || { fail "$name: could not copy the image before a refusal"; return; }
+    "$tool" --offset "$off" "$image" mkdir "$dir" > "$WORK/refused.out" 2> "$WORK/refused.err"; rc=$?
+    if [ "$rc" = 4 ]; then
+        if cmp -s "$image" "$before"; then
+            ok "$name: $tool --offset $off mkdir $dir (an existing name) exits 4 and leaves the image unchanged"
+        else
+            fail "$name: $tool --offset $off mkdir $dir exited 4 but changed the image"
+        fi
+    else
+        fail "$name: $tool --offset $off mkdir $dir (an existing name) exited $rc, not 4$(why "$WORK/refused.err")"
+    fi
+    "$tool" --offset "$off" "$image" rmdir "$dir" > "$WORK/refused.out" 2> "$WORK/refused.err"; rc=$?
+    if [ "$rc" = 4 ]; then
+        if cmp -s "$image" "$before"; then
+            ok "$name: $tool --offset $off rmdir $dir (a directory not empty) exits 4 and leaves the image unchanged"
+        else
+            fail "$name: $tool --offset $off rmdir $dir exited 4 but changed the image"
+        fi
+    else
+        fail "$name: $tool --offset $off rmdir $dir (a directory not empty) exited $rc, not 4$(why "$WORK/refused.err")"
     fi
 }
 
