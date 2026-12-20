@@ -43,12 +43,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # 0.3.12 to 0.3.17 are CLI and transfer work, none of it on the read path the
 # FSKit extensions use, so nothing here depends on them; what the floor buys
 # is that `cargo update` in one bundle cannot quietly walk back off the
-# alignment. The erofs bundle is the exception and is why this is a floor and
-# not a requirement: rust-fs-erofs 0.5.0 and later need core ^0.4.3, the image
-# crates still need ^0.3.8, and one staticlib cannot hold both -- two cores
-# link twice and ld64 refuses the duplicate `fs_core_device_close`. So erofs
-# stays at the last core-0.3 release, 0.4.1, until the four image crates
-# publish their 0.5-based releases (diskjockey#600).
+# alignment. The erofs bundle joined core 0.7.1 with rust-fs-erofs 0.9.0 and the
+# four image crates' 0.8.0 / 0.7.0 releases, now that all five share one core
+# generation (diskjockey#600).
 #
 # THE IMAGE CRATES (#277). Every bundle links all four, and the EXT4 and
 # NTFS extensions open .qcow2/.vhd/.vhdx/.vmdk images through them. They sat

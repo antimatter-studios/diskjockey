@@ -35,5 +35,5 @@ btrfs	generated tree import with --recursive	0	v0.12.0
 btrfs	generated tree export with --recursive	0	v0.12.0
 bcachefs	single-file import with --verify	?	-
 bcachefs	single-file export with --verify	?	-
-erofs	import into a read-only format refuses with 3	?	-
+erofs	import into a read-only format refuses with 3	0	v0.9.0
 squashfs	import into a read-only format refuses with 3	0	v0.6.0
