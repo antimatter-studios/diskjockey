@@ -30,7 +30,13 @@
 #      missing-path error whose JSON carries "kind": "not_found" passes, and
 #      one with no kind (a released fs.ext4 v0.8.0's, byte for byte), another
 #      kind, malformed or empty stderr, bytes on stdout or exit 0 each fail;
-#      and every tool the raw disk's probe routes to is put through it.
+#      and every tool the raw disk's probe routes to is put through it;
+#   6. the refused namespace operations (#414), its function run against
+#      stub tools: mkdir of an existing name and rmdir of a non-empty
+#      directory both exit 4 and leave the image byte-identical, while a
+#      driver exiting 1, 2 or 3 fails the check, as does exit 4 that
+#      changed the image; and the raw leg runs it for every writable
+#      fs.<fs> in the layout, never for a read-only one.
 #
 #   bash scripts/tests/cli-pipe.sh
 set -uo pipefail
@@ -417,6 +423,7 @@ else
         ( PATH="$nf/bin:$PATH" WORK="$nf"
           ok()   { printf 'ok %s\n' "$1"; }
           fail() { printf 'FAIL %s\n' "$1"; }
+          why()  { :; }
           eval "$fn"
           missing_path_kind raw "fs.$1" 1048576 "$nf/disk.img" )
     }
@@ -438,6 +445,103 @@ else
         || fail "probe_leg does not run missing_path_kind for each tool on the raw disk"
 fi
 
+
+# ------------------------------------ 6. the refused namespace operations (#414)
+# The function itself, cut out of the script and run against stub tools, so
+# the stubs exercise exactly the code the live run does.
+fn="$(awk '/^refused_namespace\(\) \{/ { on = 1 } on { print } on && /^\}/ { exit }' "$SCRIPT")"
+if [ -z "$fn" ]; then
+    fail "the script has no refused_namespace function"
+else
+    rn="$sandbox/refused"; mkdir -p "$rn/bin"
+    # fs.stub answers the setup mkdir of the directory, then its child,
+    # with 0, and both refusals with $STUB_RC; $STUB_TOUCH appends a byte
+    # to the image on a refusal.
+    cat > "$rn/bin/fs.stub" <<'EOF'
+#!/bin/sh
+cmd="$4"; path="$5"
+case "$cmd:$path" in
+    mkdir:/cli-pipe-refused)
+        if [ -e "$STUB_STATE" ]; then
+            [ -z "${STUB_TOUCH:-}" ] || printf x >> "$3"
+            printf '{"error":"refused","code":%s}\n' "$STUB_RC" >&2
+            exit "$STUB_RC"
+        fi
+        : > "$STUB_STATE"
+        exit 0 ;;
+    mkdir:/cli-pipe-refused/child) exit 0 ;;
+esac
+[ -z "${STUB_TOUCH:-}" ] || printf x >> "$3"
+printf '{"error":"refused","code":%s}\n' "$STUB_RC" >&2
+exit "$STUB_RC"
+EOF
+    chmod +x "$rn/bin/fs.stub"
+    # judge RC [TOUCH] — the function's verdict lines for fs.stub.
+    judge() {
+        local rc="$1" touch="${2:-}"
+        rm -f "$rn/state"
+        : > "$rn/disk.img"
+        ( PATH="$rn/bin:$PATH" STUB_RC="$rc" STUB_TOUCH="$touch" STUB_STATE="$rn/state" WORK="$rn"
+          export STUB_RC STUB_TOUCH STUB_STATE WORK
+          ok()   { printf 'ok %s\n' "$1"; }
+          fail() { printf 'FAIL %s\n' "$1"; }
+          why()  { :; }
+          eval "$fn"
+          refused_namespace raw fs.stub 1048576 "$rn/disk.img" )
+    }
+    got="$(judge 4)"
+    case "$got" in
+        *"ok raw: fs.stub --offset 1048576 mkdir /cli-pipe-refused (an existing name) exits 4 and leaves the image unchanged"*)
+            case "$got" in
+                *"ok raw: fs.stub --offset 1048576 rmdir /cli-pipe-refused (a directory not empty) exits 4 and leaves the image unchanged"*)
+                    case "$got" in
+                        *FAIL*) fail "fs.stub exiting 4 did not pass both refusal checks: $got" ;;
+                        *) ok "exit 4 passes both refused namespace checks, an existing name and a non-empty directory" ;;
+                    esac ;;
+                *) fail "exit 4 passed mkdir but not rmdir of a non-empty directory: $got" ;;
+            esac ;;
+        *) fail "exit 4 did not pass mkdir of an existing name: $got" ;;
+    esac
+    for bad in 1 2 3; do
+        got="$(judge "$bad")"
+        if printf '%s\n' "$got" | grep -qF "FAIL raw: fs.stub --offset 1048576 mkdir /cli-pipe-refused (an existing name) exited $bad, not 4" \
+            && printf '%s\n' "$got" | grep -qF "FAIL raw: fs.stub --offset 1048576 rmdir /cli-pipe-refused (a directory not empty) exited $bad, not 4"; then
+            ok "a driver exiting $bad fails both refusal checks (not a refusal)"
+        else
+            fail "a driver exiting $bad did not fail both refusal checks: $got"
+        fi
+    done
+    got="$(judge 4 touch)"
+    if printf '%s\n' "$got" | grep -qF "FAIL raw: fs.stub --offset 1048576 mkdir /cli-pipe-refused exited 4 but changed the image" \
+        && printf '%s\n' "$got" | grep -qF "FAIL raw: fs.stub --offset 1048576 rmdir /cli-pipe-refused exited 4 but changed the image"; then
+        ok "an exit 4 that changed the image fails both refusal checks"
+    else
+        fail "an exit 4 that changed the image did not fail both refusal checks: $got"
+    fi
+    # Wired in: the raw leg runs it for every writable kind the layout
+    # holds, never for a read-only format.
+    wk="$(awk '/^writable_kind\(\) \{/ { on = 1 } on { print } on && /^\}/ { exit }' "$SCRIPT")"
+    if [ -z "$wk" ]; then
+        fail "the script has no writable_kind function"
+    else
+        while read -r kind; do
+            [ -n "$kind" ] || continue
+            if ( eval "$wk"; writable_kind "$kind" ); then can=yes; else can=no; fi
+            case "$kind" in
+                squashfs|erofs)
+                    [ "$can" = no ] && ok "the refusal check skips read-only fs.$kind" \
+                        || fail "the refusal check would run for read-only fs.$kind" ;;
+                *)
+                    [ "$can" = yes ] && ok "the refusal check runs for writable fs.$kind" \
+                        || fail "the refusal check skips writable fs.$kind" ;;
+            esac
+        done < <(table LAYOUT | awk '{ print $5 }' | sort -u)
+        awk '/^probe_leg\(\) \{/ { on = 1 } on && /^\}/ { exit } on' "$SCRIPT" \
+            | grep -qF '[ "$name" = raw ] && writable_kind "$got_kind" && refused_namespace "$name" "$tool" "$start" "$raw"' \
+            && ok "the raw leg runs the refusal check for every writable partition's tool" \
+            || fail "probe_leg does not run refused_namespace for each writable tool on the raw disk"
+    fi
+fi
 echo
 if [ "$fails" -eq 0 ]; then
     echo 'cli-pipe: all checks passed'
