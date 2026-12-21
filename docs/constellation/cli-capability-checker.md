@@ -304,6 +304,48 @@ measurement because the reference formatter can consult the running
 kernel when choosing the on-disk format.
 [Driver tracking issue](https://github.com/antimatter-studios/rust-fs-bcachefs/issues/867).
 
+### Measurement at the 2026-12-21 pins
+
+After rebasing on `origin/main`, the pins moved `rust-fs-ext4` to `v0.9.0`,
+`rust-fs-ntfs` to `v0.12.0`, `rust-fs-btrfs` to `v0.12.0` and
+`rust-fs-squashfs` to `v0.5.0`; XFS, bcachefs and EROFS kept the tags above.
+On an Ubuntu x86_64 host with reference e2fsprogs 1.47.2, ntfs-3g 2022.10.3,
+xfsprogs 6.13.0, btrfs-progs 6.14, erofs-utils 1.8.6 and squashfs-tools
+4.6.1, the six host fixture builders built and verified fresh seeds, and
+`bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
+installed and attested the seven Linux x86_64 releases and recorded 44 valid
+cells from 72 invocations: ext4 11, NTFS 11, Btrfs 11 and SquashFS 11. The
+44 cells are written as `0@<tag>` or `3@<tag>` with the exact pinned tag.
+
+No local bcachefs seed was available, so its 12 rows failed preflight and
+the collection skipped them. The kernel-verified bcachefs cells from
+2026-12-15 remain the evidence at the unchanged `v0.4.2` pin: `stat` and
+`tree` exit 0, and `rm`, `rmdir`, `mv`, `ln` and `ln -s` are validated
+exit-3 refusals. Those seven cells bring the matrix to 51 of 84 valid
+cells. The remaining 33 cells are still usage exit 2 or a failed command:
+XFS's 12 cells, EROFS's 12 cells, bcachefs's `mkdir --parents`,
+`truncate`, `write --at`, `xattr` and `streams`, NTFS `xattr`, and
+`streams` on ext4, Btrfs and SquashFS. The NTFS `xattr` cell exited 1 with
+`/data.bin: EA "user.capability" not found`: that verb reads native NTFS
+extended attributes, which the seed does not contain, while the named
+stream is exposed by `streams`.
+
+The measurement wrote a seven-row candidate with the empty cells visible
+and exited 1 because it was incomplete; the candidate is not committed
+and the published TSV is still absent. Only a complete 84-cell table can
+be published, so publication and a passing replay still wait on #616,
+#612 and [rust-fs-erofs#437](https://github.com/antimatter-studios/rust-fs-erofs/issues/437).
+The `fs.ntfs xattr` result needs an owner decision on whether that verb
+should read the named stream as `user.capability` or the seed should carry
+a native `$EA`.
+
+In the hosted run on 2026-12-21 at `5b9c89a` (run 50799098234), all six
+host seeds passed, but the bcachefs guest step failed before the builder
+ran: `scripts/oracles/bcachefs-capability-setup.sh` reached curl exit 22
+with HTTP 404, and the job left the VM running before the replay step.
+The prior kernel verification at `5df8d8d` remains the accepted bcachefs
+evidence; the setup download needs owner attention.
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`
