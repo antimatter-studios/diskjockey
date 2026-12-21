@@ -73,6 +73,10 @@
 	# Gates only through ci-ok, which reads its `code` output and accepts
 	# the macOS legs' skip only for a change to documentation alone.
 	advisory = changes (does this need the full pipeline?)
+	# The run-pipeline gate decides whether any job runs (#632); it is not
+	# a gate itself. ci-ok reads its answer and fails a draft without the
+	# run-pipeline:true label, naming why.
+	advisory = run-pipeline
 
 # Scratch output must stay local even if it is force-added past .gitignore.
 [paths]

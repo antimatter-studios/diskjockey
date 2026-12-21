@@ -41,15 +41,16 @@ on:
   # which pull requests get one, not how many runs each gets, and the
   # concurrency group below still cancels superseded runs per head branch.
   #
-  # A draft runs nothing (#623): every pull request opens as a draft, and only
-  # the one promoted per repository should take the macOS runners. The default
-  # types leave out ready_for_review, so promoting a draft would start nothing;
-  # converted_to_draft starts the run whose every job skips, which cancels the
-  # pipeline already running. The draft guard is on `changes` and `scripts`,
-  # the jobs that need nothing; ci-ok still runs and fails a draft's run.
-  # scripts/tests/ci-draft-switch.sh holds this.
+  # THE RUN-PIPELINE GATE (#632, the owner's decision of 2026-12-17). One
+  # job decides once whether a run does the work: every other job is gated on
+  # its answer. A draft without the label `run-pipeline:true` runs nothing
+  # but `run-pipeline` and `ci-ok`, and ci-ok FAILS naming why, because a
+  # skipped required check reads as passing. The label runs a draft's whole
+  # pipeline, so its red commit can be shown red before its fix; marking it
+  # ready runs everything. Every label event starts a run, and the extra runs
+  # are accepted. scripts/tests/ci-draft-switch.sh holds this.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   # The merge queue's run: main plus the queued pull requests, the run that
   # decides whether they land. The queue reads ci-ok only from a workflow
   # that triggers here.
@@ -80,6 +81,33 @@ permissions:
   contents: read
 
 jobs:
+  # THE RUN-PIPELINE GATE (#632, the owner's decision of 2026-12-17). The
+  # one place a run decides whether it does the work: every other job is
+  # gated on this answer. It says false only for a pull request that is a
+  # draft without the label `run-pipeline:true`; then nothing else takes a
+  # runner, and ci-ok FAILS, naming why, because a skipped required check
+  # reads as passing. The label runs a draft's whole pipeline, so its red
+  # commit can be shown red; marking it ready runs everything.
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'run-pipeline:true') }}
+        run: |
+          # Default: run. Only a draft without the label is held back.
+          run=true
+          if [ "$EVENT" = pull_request ] && [ "$DRAFT" = true ] && [ "$LABELLED" != true ]; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "run-pipeline=$run (event=$EVENT draft=$DRAFT label=$LABELLED)" >> "$GITHUB_STEP_SUMMARY"
+
   # Does this change need the full pipeline? rust-fs-core's
   # scripts/code-changed.sh reads the change's paths and says false only when
   # every one is documentation. The change is the pull request's diff, the
@@ -90,8 +118,8 @@ jobs:
   # their skip when, and only when, it is false.
   changes:
     name: changes (does this need the full pipeline?)
-    # A draft takes no runner; push, merge_group and dispatch are unchanged.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: run-pipeline
+    if: needs.run-pipeline.outputs.run == 'true'
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.c.outputs.code }}
@@ -152,8 +180,8 @@ jobs:
   # defect this job exists for.
   scripts:
     name: Shell scripts
-    # A draft takes no runner; push, merge_group and dispatch are unchanged.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: run-pipeline
+    if: needs.run-pipeline.outputs.run == 'true'
     runs-on: ubuntu-latest
     # Seven seconds in practice. Five minutes is a hang, not a slow runner —
     # and an unbounded ubuntu job is cheap enough to be forgotten for hours.
@@ -321,8 +349,8 @@ jobs:
   # got wrong once today.
   library-tests:
     name: Library tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [run-pipeline, changes]
+    if: (needs.run-pipeline.outputs.run == 'true') && (needs.changes.outputs.code == 'true')
     runs-on: macos-26
     # Measured locally on 2026-09-10: 11 seconds cold from an empty build
     # directory, of which 0.4s is the testing. The bcachefs bundle the
@@ -431,8 +459,8 @@ jobs:
 
   test:
     name: Build & Test
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [run-pipeline, changes]
+    if: (needs.run-pipeline.outputs.run == 'true') && (needs.changes.outputs.code == 'true')
     # macos-26 is the Apple Silicon runner for macOS 26.
     # Fall back to macos-15 if the runner isn't available in your plan yet.
     runs-on: macos-26
@@ -610,8 +638,10 @@ jobs:
   # three legs required too: this job's verdict is a claim about their work.
   ci-ok:
     name: ci-ok
+    # A draft without the run-pipeline:true label is never green: ci-ok fails
+    # naming why, because a skipped required check reads as passing.
     if: always()
-    needs: [changes, scripts, library-tests, test]
+    needs: [run-pipeline, changes, scripts, library-tests, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -621,4 +651,8 @@ jobs:
           # false only for a change to documentation alone: then, and only
           # then, a skipped job is not a failed one.
           CODE: ${{ needs.changes.outputs.code }}
-        run: bash scripts/check-ci-results.sh "$NEEDED_RESULTS" "$CODE"
+          # run-pipeline's answer (#632). Not true means the pipeline did
+          # not run -- a draft without the label -- and that is a failure,
+          # never a skip: a skipped required check reads as passing.
+          RUN: ${{ needs.run-pipeline.outputs.run }}
+        run: bash scripts/check-ci-results.sh "$NEEDED_RESULTS" "$CODE" "$RUN"
