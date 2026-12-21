@@ -339,12 +339,20 @@ The `fs.ntfs xattr` result needs an owner decision on whether that verb
 should read the named stream as `user.capability` or the seed should carry
 a native `$EA`.
 
-In the hosted run on 2026-12-21 at `5b9c89a` (run 50799098234), all six
-host seeds passed, but the bcachefs guest step failed before the builder
-ran: `scripts/oracles/bcachefs-capability-setup.sh` reached curl exit 22
-with HTTP 404, and the job left the VM running before the replay step.
-The prior kernel verification at `5df8d8d` remains the accepted bcachefs
-evidence; the setup download needs owner attention.
+In the hosted runs on 2026-12-21 at `5b9c89a` (run 50799098234) and
+`74bcfdc` (run 50799906662), all six host seeds passed, but the bcachefs
+guest step failed before the builder ran:
+`scripts/oracles/bcachefs-capability-setup.sh` reached curl exit 22 with
+`curl: (22) The requested URL returned error: 404` while fetching
+`https://apt.bcachefs.org/trixie/pool/main/b/bcachefs-tools/bcachefs-tools_1.39.7_amd64.deb`.
+The trixie pool listed only bcachefs-tools 1.40.1 and 1.40.2 on
+2026-12-21, so the 1.39.7 package that built the kernel-verified seed
+is no longer served. The script names 1.39.7 because changing the
+builder changes the seed and its recorded SHA-256; reproducing the seed
+therefore needs the owner to either authorize a new builder version and
+re-verification or mirror the 1.39.7 package. The prior kernel
+verification at `5df8d8d` remains the accepted bcachefs evidence; the
+setup download needs owner attention.
 
 ## The erofs seed
 
