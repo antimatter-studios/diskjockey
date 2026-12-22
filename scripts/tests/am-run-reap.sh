@@ -45,6 +45,7 @@ command -v jq >/dev/null || fail "jq is needed to serve the fixtures: install jq
 #   queue.json     the queue's nodes; "null" is a branch with no queue
 # A fixture changes while the script runs: <name>.later is served once a
 # single run has been read again, <name>.after once a cancel was accepted.
+# With $AM_STUB/ends, a cancelled run reads as completed, and only that one.
 # $AM_STUB/fail holds substrings, one a line: a request containing one fails,
 # as a rate limit when $AM_STUB/limited exists. Every request is appended to
 # $AM_STUB/requests, and every cancel to $AM_STUB/cancels.
@@ -102,7 +103,9 @@ case "$method $rest" in
         fixture "$repo" runs '[]' | jq --arg s "$status" '{workflow_runs: map(select(.status == $s))}' | jq -r "$filter" ;;
     "GET /actions/runs/"*)
         touch "$F/$repo/reread"
-        fixture "$repo" runs '[]' | jq --argjson id "${rest##*/}" '.[] | select(.id == $id)' | jq -r "$filter" ;;
+        fixture "$repo" runs '[]' | jq --argjson id "${rest##*/}" '.[] | select(.id == $id)' \
+            | if [ -f "$F/ends" ] && grep -qx "$repo ${rest##*/}/cancel" "$F/cancels"; then jq '.status = "completed"'; else cat; fi \
+            | jq -r "$filter" ;;
     "GET /pulls?"*)
         state="${rest#*state=}"; state="${state%%&*}"
         head=""; case "$rest" in *head=*) head="${rest#*head=}"; head="${head%%&*}" ;; esac
@@ -279,8 +282,7 @@ contains "--apply never lists from a kept answer" "actions/runs?status=queued" "
 same "--apply cancels nothing a kept answer named" "" "$(cat "$AM_STUB/cancels")"
 
 # ------------------------------------------------- 4. applied
-finished() { jq 'map(.status = "completed")' "$D/runs.json" > "$D/runs.json.after"; }
-two; finished
+two; touch "$AM_STUB/ends"
 out="$(reap --apply)"; rc=$?
 same "applying exits 0" 0 "$rc"
 same "each run is cancelled once, and not by force" "rust-fs-btrfs 101/cancel rust-fs-btrfs 201/cancel" "$(sort "$AM_STUB/cancels" | xargs)"
