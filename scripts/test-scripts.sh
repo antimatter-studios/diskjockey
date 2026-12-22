@@ -79,6 +79,8 @@
 # The conditional-closure guard (#580) raises it to 89 files.
 # The library case-count guard (#579) raises it to 90 files.
 # The pull-request run guard (#612) raises it to 91 files.
+# The run reaper's guard (#677) makes 97 files, 96 having been counted on
+# main (63d72d0, 2026-12-22), and the floor follows the count.
 # It moves up with the suite; it never moves down.
 #
 # `rc`, not `status`: `status` is READ-ONLY in zsh, so a loop written with it
@@ -89,7 +91,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
-FLOOR=91
+FLOOR=97
 
 # The raw loop, whose whole output is the tier's log. Failure lines carry a
 # TIER-FAIL prefix so the quiet verdict below can name them without a tail.
