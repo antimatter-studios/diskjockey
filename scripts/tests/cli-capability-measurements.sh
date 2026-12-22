@@ -16,6 +16,12 @@ elif awk -F '\t' -v pins="$pins" '
         print message
         failed = 1
     }
+    function applicable(fs, verb) {
+        if (verb == "streams") return fs == "ntfs"
+        if (fs == "erofs")
+            return verb == "stat" || verb == "ls --recursive" || verb == "xattr"
+        return 1
+    }
     BEGIN {
         drivers = "ext4 ntfs xfs btrfs bcachefs erofs squashfs"
         driver_count = split(drivers, driver, " ")
@@ -35,7 +41,7 @@ elif awk -F '\t' -v pins="$pins" '
         next
     }
     FNR == 1 {
-        if ($0 != header) reject("matrix header must list all 12 capability verbs in order")
+        if ($0 != header) reject("matrix header must list all 12 capability columns in order")
         next
     }
     {
@@ -45,8 +51,14 @@ elif awk -F '\t' -v pins="$pins" '
             next
         }
         if (++seen[fs] != 1) reject("duplicate filesystem: " fs)
-        if (NF != columns) reject(fs ": expected 12 capability cells")
+        if (NF != columns) reject(fs ": expected 12 matrix cells")
         for (i = 2; i <= columns; i++) {
+            if (!applicable(fs, verb[i])) {
+                if ($i != "-")
+                    reject(fs " / " verb[i] ": must be -; the format does not support this capability")
+                continue
+            }
+            cells++
             if ($i != "0@" release[fs] && $i != "3@" release[fs])
                 reject(fs " / " verb[i] ": expected 0@ or 3@ followed by the pinned release")
         }
@@ -57,10 +69,11 @@ elif awk -F '\t' -v pins="$pins" '
             if (!(fs in release)) reject("missing release pin for " fs)
             if (!(fs in seen)) reject("missing filesystem row: " fs)
         }
+        if (cells != 70) reject("matrix must cover 70 applicable capability cells, found " cells)
         exit failed
     }
 ' "$pins" "$matrix"; then
-    ok 'all 84 capability cells name a 0 or 3 result and its exact pinned release'
+    ok 'all 70 applicable capability cells name a 0 or 3 result and its exact pinned release'
 else
     fail 'published capability measurements are incomplete or invalid'
 fi

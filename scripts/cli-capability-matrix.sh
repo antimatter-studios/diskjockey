@@ -114,7 +114,7 @@ run_all() {
     done < "$work/matrix.tsv"
     [ "$rows" -gt 0 ] || { fail 'matrix contains no operations'; return 1; }
     if [ "$mode" = measure ]; then
-        [ "$rows" = 84 ] || { fail "measurement requires 84 rows, found $rows"; return 1; }
+        [ "$rows" = 70 ] || { fail "measurement requires 70 rows, found $rows"; return 1; }
     else
         [ "$fails" = 0 ] || return 1
     fi
@@ -228,7 +228,7 @@ else
     [ -n "$matrix" ] || usage
     runner=(--run-all "$matrix" "$images" "$install")
 fi
-# Initial ceiling: 84 driver/operation cells plus preflight diagnostics.
+# Initial ceiling: 70 applicable driver/operation cells plus preflight diagnostics.
 # The workflow integration (#403) will record its released-tool measurement.
 rc=0
 "$ROOT/scripts/quiet-run.sh" ${verbose[@]+"${verbose[@]}"} cli-capability-matrix 200 30000 -- \

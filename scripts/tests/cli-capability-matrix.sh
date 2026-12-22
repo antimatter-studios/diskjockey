@@ -39,6 +39,20 @@ export PATH="$sandbox/bin:$PATH"
 matrix="$sandbox/matrix.tsv"
 header() { printf 'tool\tfixture\texit\tstdin\targv...\n' > "$matrix"; }
 row() { printf '%s\tseed.img\t%s\t-\t%s\n' "$1" "$2" "$3" >> "$matrix"; }
+cell_applicable() {
+    local driver="$1" verb="$2"
+    if [ "$verb" = streams ]; then
+        [ "$driver" = ntfs ]
+        return
+    fi
+    if [ "$driver" = erofs ]; then
+        case "$verb" in
+            stat|'ls --recursive'|xattr) return 0 ;;
+        esac
+        return 1
+    fi
+    return 0
+}
 run_case() {
     local name="$1" want="$2" rc=0
     QUIET_LOG_DIR="$sandbox/log-$name" bash "$SCRIPT" --matrix "$matrix" \
@@ -264,10 +278,6 @@ shift
 } >> "$STUB_EXEC"
 if [ "$1" = write ] && [ "$(cat)" != 'write payload' ]; then exit 1; fi
 if [ "${STUB_USAGE:-}" = "$driver:$1" ]; then exit 2; fi
-if [ "$1" = streams ] && [ "$driver" != fs.ntfs ]; then
-    printf '{"error":"unsupported","code":3}\n' >&2
-    exit 3
-fi
 exit 0
 SH
 tar -czf "$STUB_ARCHIVE" -C "$sandbox/package" bin libexec
@@ -276,13 +286,26 @@ published="$sandbox/published.tsv"
 expected="$sandbox/expected.tsv"
 printf 'write payload\n' > "$sandbox/images/payload.bin"
 printf 'filesystem\tstat\tls --recursive\trm\trmdir\tmv\tln\tln -s\tmkdir --parents\ttruncate\twrite --at\txattr\tstreams\n' > "$published"
+verbs=('stat' 'ls --recursive' 'rm' 'rmdir' 'mv' 'ln' 'ln -s' 'mkdir --parents' 'truncate' 'write --at' 'xattr' 'streams')
 for driver in $drivers; do
     cp "$ORIGINAL" "$sandbox/images/$driver.img"
     pin="$(awk -v repo="rust-fs-$driver" '$1==repo{print $2}' "$STUB_PINS")"
     printf '%s' "$driver" >> "$published"
-    for ((cell = 1; cell <= 11; cell++)); do printf '\t0@%s' "$pin" >> "$published"; done
-    if [ "$driver" = ntfs ]; then printf '\t0@%s\n' "$pin"; else printf '\t3@%s\n' "$pin"; fi >> "$published"
+    for verb in "${verbs[@]}"; do
+        if cell_applicable "$driver" "$verb"; then
+            printf '\t0@%s' "$pin" >> "$published"
+        else
+            printf '\t-' >> "$published"
+        fi
+    done
+    printf '\n' >> "$published"
     while IFS= read -r args; do
+        case "$args" in
+            ls$'\t'--recursive*) verb='ls --recursive' ;;
+            ln$'\t'-s*) verb='ln -s' ;;
+            *) verb="${args%%[[:space:]]*}" ;;
+        esac
+        cell_applicable "$driver" "$verb" || continue
         if [ "$driver" = bcachefs ] && [ "$args" = $'ls\t--recursive\t/' ]; then
             args=$'tree\t/'
         fi
@@ -312,22 +335,26 @@ run_published() {
 }
 published_log="$sandbox/log-published/cli-capability-matrix.log"
 if run_published "$published" && cmp -s "$expected" "$STUB_EXEC" \
-    && grep -qF 'ran 84 capability operation(s) (matrix requires 84)' "$published_log"; then
-    ok 'the published table invokes all 84 cells with the expected operands'
+    && grep -qF 'ran 70 capability operation(s) (matrix requires 70)' "$published_log"; then
+    ok 'the published table invokes all 70 applicable cells with the expected operands'
 else fail "published replay did not run all expected operations: $(head -2 "$sandbox/published.out")"; fi
-if STUB_USAGE=fs.xfs:streams run_published "$published"; then
-    fail 'an exit 2 passed as an unsupported published cell'
-elif cmp -s "$expected" "$STUB_EXEC" && grep -qF 'fs.xfs streams exited 2, expected 3' "$published_log"; then
+if STUB_USAGE=fs.xfs:stat run_published "$published"; then
+    fail 'an exit 2 passed as a capability cell'
+elif cmp -s "$expected" "$STUB_EXEC" && grep -qF 'fs.xfs stat exited 2, expected 0' "$published_log"; then
     ok 'a usage error fails its published cell and all operations still run'
 else fail 'the usage error did not reach its published cell'; fi
 
-for invalid in missing-row empty-cell usage-cell untagged-cell stale-cell; do
+xfs_pin="$(awk '$1=="rust-fs-xfs"{print $2}' "$STUB_PINS")"
+erofs_pin="$(awk '$1=="rust-fs-erofs"{print $2}' "$STUB_PINS")"
+for invalid in missing-row empty-cell usage-cell untagged-cell stale-cell unsupported-stream unsupported-write; do
     case "$invalid" in
         missing-row) awk -F '\t' '$1 != "bcachefs"' "$published" ;;
         empty-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2=""} 1' "$published" ;;
         usage-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{sub(/^0/, "2", $2)} 1' "$published" ;;
         untagged-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2="0"} 1' "$published" ;;
         stale-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2="0@v99.0.0"} 1' "$published" ;;
+        unsupported-stream) awk -v pin="$xfs_pin" 'BEGIN{FS=OFS="\t"} $1=="xfs"{$13="3@" pin} 1' "$published" ;;
+        unsupported-write) awk -v pin="$erofs_pin" 'BEGIN{FS=OFS="\t"} $1=="erofs"{$4="3@" pin} 1' "$published" ;;
     esac > "$sandbox/invalid.tsv"
     if run_published "$sandbox/invalid.tsv"; then
         fail "published $invalid passed validation"
