@@ -28,7 +28,7 @@ Because DiskJockey installs a File Provider extension and FSKit extensions, macO
 | EROFS | `DiskJockeyEROFS` | read-only | |
 | SquashFS | `DiskJockeySQUASHFS` | read-only | |
 
-**Use XFS read-only with the current driver.** The pinned `rust-fs-xfs` 0.14.2 can lose data on writes, including after a normal unmount. See the [upstream release warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2).
+**Use XFS read-only until the signed release validation has run.** `rust-fs-xfs` 0.14.2 and earlier could lose data on writes, including after a normal unmount. The pinned 0.15.0 [fixes the reported defects](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.15.0), but the [signed application run](docs/xfs-v5-release-validation.md) has not been done with it (#618). Do not run `xfs_repair` on a volume an earlier version wrote before copying its files off: see the [upstream warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2).
 
 An XFS or bcachefs volume can be mounted read-only with `ro`, or FSKit's `--rdonly`, and a read-only mount answers every change with `EROFS`. XFS mounts read-only on v4, on read-only hardware, and when the log holds records the driver has not applied. A bcachefs write at an offset rewrites the whole file, because the driver's C ABI replaces a file's contents.
 
