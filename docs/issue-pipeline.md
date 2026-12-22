@@ -281,8 +281,8 @@ into slot 1 only after observing it continuously free for the grace
 window. A static reservation solves the problem it was written for and
 then keeps solving it after the constraint has moved.
 
-Oracle VMs are serialised separately by `scripts/vm-slot.sh` in each
-repository that has one. A test needing a VM takes both.
+Oracle VMs take no slot: every consumer on a host shares the one guest
+fs-linux-test-harness runs, and the harness serialises what must be.
 
 ## Dispatch
 
@@ -397,7 +397,7 @@ tests that never remove a 64 MiB fixture. The pattern to copy is already
 in `rust-fs-core`'s `tests/size_stability_contract.rs`: `temp_dir()`
 joined with `fs_core_sizecontract_<pid>_<counter>.img`. The same shape
 one layer up — one fixed lock path two processes can reach — is tracked
-separately as the `vm-slot.sh` family (`antimatter-studios/rust-fs-ext4#138`,
+separately as the VM lock family (`antimatter-studios/rust-fs-ext4#138`,
 `rust-fs-btrfs#112`, `rust-fs-xfs#138`).
 
 This is a constellation contract, not permission to maintain divergent copies

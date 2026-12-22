@@ -39,7 +39,7 @@ row() { printf '%s\t%s\t%s\t%s\t-\t-\t2026-09-09T00:00:00Z\t%s\n' "$1" "$2" "$3"
     row rust-fs-core   115 accepted fix   "the staticlib task does not fingerprint tests/"
     row rust-fs-core-x 200 fixing   fix-2 "a prefix collision, deliberately"
     row rust-img-qcow2  68 fixing   fix-2 "tests/ci_profile.rs leaves the guard green"
-    row rust-fs-xfs    138 pr       fix   "vm-slot.sh carries the generation race"
+    row rust-fs-xfs    138 pr       fix   "vm-lease.sh carries the generation race"
     row rust-fs-ntfs   254 testing  '-'   "a fingerprint that cannot fail"
     row 'rust.fs.dots'  1  accepted '-'   "a name whose dots are regex metacharacters"
     # THE PAIR IS THE POINT. `rust.fs.dots` matches itself as a regex
@@ -164,7 +164,7 @@ check_eq "$RC" 0 "-- pr greps for the text instead of refusing"
 check_eq "$ROWS" 5 "and finds every row containing it"
 
 # A word that merely CONTAINS a stage name is not a stage name.
-run vm-slot
+run vm-lease
 check_eq "$RC" 0 "free text that is not a stage name is not refused"
 check_eq "$ROWS" 1 "and still greps"
 
