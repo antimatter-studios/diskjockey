@@ -43,12 +43,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # 0.3.12 to 0.3.17 are CLI and transfer work, none of it on the read path the
 # FSKit extensions use, so nothing here depends on them; what the floor buys
 # is that `cargo update` in one bundle cannot quietly walk back off the
-# alignment. The erofs bundle is the exception and is why this is a floor and
-# not a requirement: rust-fs-erofs 0.5.0 and later need core ^0.4.3, the image
-# crates still need ^0.3.8, and one staticlib cannot hold both -- two cores
-# link twice and ld64 refuses the duplicate `fs_core_device_close`. So erofs
-# stays at the last core-0.3 release, 0.4.1, until the four image crates
-# publish their 0.5-based releases (diskjockey#600).
+# alignment. It is a floor and not a requirement because each bundle is its own
+# staticlib: one core per bundle, not one core for all of them.
 #
 # THE IMAGE CRATES (#277). Every bundle links all four, and the EXT4 and
 # NTFS extensions open .qcow2/.vhd/.vhdx/.vmdk images through them. They sat
@@ -73,6 +69,20 @@ FLOORS=(
     "rust-img-vhd 0.6.0"
     "rust-img-vhdx 0.6.0"
     "rust-img-vmdk 0.5.0"
+)
+
+# DRIVER FLOORS bind one bundle each: dj-<fs>-bundle links rust-fs-<fs>, and no
+# other bundle does.
+#
+# rust-fs-erofs 0.6.0 (#600). The bundle was held at 0.4.1 until the image
+# readers were released on the same core generation, and so lacked:
+#   0.5.1  an inlined compressed tail did not set ztailpacking, so Linux 6.1
+#          returned an I/O error for the file (rust-fs-erofs#266).
+#   0.6.0  a compact inode's mtime read as zero, not the superblock's build
+#          time (rust-fs-erofs#252); a compressed file whose xattrs end 4 bytes
+#          past a boundary failed to decompress (rust-fs-erofs#256).
+DRIVER_FLOORS=(
+    "rust-fs-erofs 0.6.0"
 )
 
 # Compare two dotted-numeric versions field by field. Returns 0 (true) if
@@ -159,7 +169,12 @@ for bundle in "$root"/rust-bundles/dj-*-bundle; do
     [ -f "$lockfile" ] || continue
     found_any=1
     name=$(basename "$bundle")
-    for floor in "${FLOORS[@]}"; do
+    fs=${name#dj-}; fs=${fs%-bundle}
+    floors=("${FLOORS[@]}")
+    for floor in "${DRIVER_FLOORS[@]}"; do
+        if [ "${floor% *}" = "rust-fs-$fs" ]; then floors+=("$floor"); fi
+    done
+    for floor in "${floors[@]}"; do
         crate="${floor% *}"
         minimum="${floor#* }"
         versions=$(locked_versions "$lockfile" "$crate")
@@ -242,7 +257,7 @@ if [ "$cli_pins" -eq 0 ]; then
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "all bundle lockfiles pin each crate once, at or above its floor: ${FLOORS[*]}"
+    echo "all bundle lockfiles pin each crate once, at or above its floor: ${FLOORS[*]} ${DRIVER_FLOORS[*]}"
     echo "and each filesystem CLI pin names the release its bundle links ($cli_pins bundles)"
 fi
 exit "$fail"

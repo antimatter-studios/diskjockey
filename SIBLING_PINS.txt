@@ -50,20 +50,18 @@ fs-linux-test-harness v0.16.1
 # these exact releases for cli-capability-matrix.sh --install, verifying the
 # shared release-cli signer and refs/tags/<tag> before unpacking or execution.
 # darwin-arm64 and linux-x86_64 assets exist at every tag, and linux-arm64 at
-# every tag but rust-fs-bcachefs v0.4.2 and rust-fs-erofs v0.4.1 (2026-12-22),
+# every tag but rust-fs-bcachefs v0.4.2 (2026-12-23),
 # so an arm64 Linux host cannot install the set yet (diskjockey#612).
 #
 # EACH TAG IS THE RELEASE THE APP LINKS, not the newest one published. The
 # matrix runs these binaries and records what the driver can do, so a tag
 # ahead of the bundle would credit the app with capabilities its linked
 # library does not have -- and one behind would hide ones it does.
-# scripts/check-bundle-floors.sh holds each to its bundle's version. That is
-# why rust-fs-erofs stays at v0.4.1 while v0.6.0 is published: the bundle
-# cannot move yet (diskjockey#600).
+# scripts/check-bundle-floors.sh holds each to its bundle's version.
 rust-fs-ext4         v0.9.0
 rust-fs-ntfs         v0.12.0
 rust-fs-xfs          v0.15.0
 rust-fs-btrfs        v0.12.0
 rust-fs-bcachefs     v0.4.2
-rust-fs-erofs        v0.4.1
+rust-fs-erofs        v0.9.1
 rust-fs-squashfs     v0.6.0
