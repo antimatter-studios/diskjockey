@@ -290,6 +290,76 @@ jobs:
           subject-path: ${{ env.EXPORT_PATH }}/**/*.pkg
 
       # ---------------------------------------------------------------------------
+      # Private storage: the signed build goes to Garage, never to GitHub. The
+      # key is given to the upload step only; the build steps cannot read it.
+      # ---------------------------------------------------------------------------
+      - name: Package the build for private storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          [ -n "$tag" ] || tag="run-${{ github.run_number }}"
+          version="${tag#v}"
+          name="DiskJockey-${version}-macos-arm64"
+          mkdir -p out/build
+          APP=$(find "$EXPORT_PATH" -maxdepth 3 -name '*.app' | head -1)
+          PKG=$(find "$EXPORT_PATH" -maxdepth 3 -name '*.pkg' | head -1)
+          [ -n "$APP" ] || { echo "::error::no .app exported"; exit 1; }
+          [ -n "$PKG" ] || { echo "::error::no .pkg exported"; exit 1; }
+          ditto -c -k --keepParent "$APP" "out/build/${name}.app.zip"
+          cp "$PKG" "out/build/${name}.pkg"
+          export BUILD_TAG="$tag" BUILD_VERSION="$version"
+          python3 - <<'EOF'
+          import hashlib, json, os, pathlib, time
+          out = pathlib.Path("out/build")
+          files = []
+          sums = []
+          for path in sorted(out.iterdir()):
+              if path.name in ("SHA256SUMS", "manifest.json"):
+                  continue
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              files.append({"name": path.name, "size": path.stat().st_size, "sha256": digest})
+              sums.append(f"{digest}  {path.name}")
+          (out / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+          (out / "manifest.json").write_text(json.dumps({
+              "commit": os.environ.get("GITHUB_SHA"),
+              "tag": os.environ.get("BUILD_TAG"),
+              "version": os.environ.get("BUILD_VERSION"),
+              "run": os.environ.get("GITHUB_RUN_ID"),
+              "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "files": files,
+          }, indent=2) + "\n")
+          EOF
+
+      - name: Install the AWS command line tool when missing
+        run: command -v aws >/dev/null || brew install awscli
+
+      - name: Upload the build to private storage
+        env:
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.S3_REGION }}
+          S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          export AWS_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:-}"
+          export AWS_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:-}"
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "${S3_ENDPOINT:-}" ] || [ -z "${S3_BUCKET:-}" ]; then
+            echo "::notice title=Build not uploaded::The storage secrets or variables are not set, so this build was not uploaded to private storage."
+            exit 0
+          fi
+          export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+          export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+          export AWS_EC2_METADATA_DISABLED=true
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          [ -n "$tag" ] || tag="run-${GITHUB_RUN_NUMBER}"
+          prefix="diskjockey/${tag}/${GITHUB_SHA}"
+          for f in out/build/*; do
+            aws s3 cp "$f" "s3://${S3_BUCKET}/${prefix}/$(basename "$f")" --endpoint-url "${S3_ENDPOINT}" --only-show-errors
+          done
+
+      # ---------------------------------------------------------------------------
       # App Store Connect upload
       # Runs only on 'v*' tags. Skips gracefully if ASC secrets are not yet set.
       # ---------------------------------------------------------------------------
