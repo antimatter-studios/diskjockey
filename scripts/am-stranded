@@ -32,8 +32,9 @@
 #
 # STRANDED, BUT ACCOUNTED FOR. A pull request is named by a body that says
 # `#N`, or holds N inside `#A through #B` (also `to`, `-`, `–`, `..`):
-#   - re-landed: a pull request into the default branch, merged after it,
-#     whose merge commit the default branch reaches, names it;
+#   - re-landed: a pull request merged after it, whose merge commit the
+#     default branch reaches, names it. Its base may be a stack layer's: the
+#     merge queue keeps that name when it lands the layer (#665);
 #   - covered: an open pull request names it -- the restoring work exists.
 # A name is evidence a person wrote, not a fact about commits; the line
 # says which pull request it is, so it can be read.
@@ -59,7 +60,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --check) CHECK=1; shift ;;
         --repo)  ONLY_REPO="${2:?--repo needs a name}"; shift 2 ;;
-        --help|-h) sed -n '2,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '2,47p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "am-stranded: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -153,8 +154,8 @@ for slug in "${slugs[@]}"; do
             --json number,baseRefName,body 2>/dev/null </dev/null)" \
         || ! slim="$(jq -c '[.[] | {n: .number, b: .baseRefName, h: .headRefName,
                 o: (.mergeCommit.oid // "-"), t: (.mergedAt // "")}]' <<< "$merged" 2>/dev/null)" \
-        || ! landers="$(jq -r --arg d "$default" "$NAMES"'
-                .[] | select(.baseRefName == $d) | (.number | tostring) as $k
+        || ! landers="$(jq -r "$NAMES"'
+                .[] | (.number | tostring) as $k
                 | (.mergedAt // "") as $t | (.mergeCommit.oid // "-") as $o
                 | (.body // "") | names[] | [tostring, $k, $t, $o] | @tsv' <<< "$merged" 2>/dev/null)" \
         || ! coverers="$(jq -r "$NAMES"'
