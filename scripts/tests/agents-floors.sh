@@ -12,7 +12,10 @@
 #   - each job's row in AGENTS.md either repeats that floor exactly or gives no
 #     number, and then the section names chores.yml;
 #   - no count of cases or files in the prose around the table is anything but
-#     one of those floors.
+#     one of those floors;
+#   - .github-guard's comments, which explain the same jobs, name chores.yml,
+#     and a floor stated in a job's entry is that job's (#674: they said 160
+#     and 215 while the tiers enforced 90 and 720).
 #
 #   bash scripts/tests/agents-floors.sh
 set -uo pipefail
@@ -61,6 +64,38 @@ JOBS
     done
 }
 
+# guard_problems <.github-guard> <chores.yml>: the same, for its comments. Each
+# paragraph or `#   <job>   — ...` entry becomes one line, so a floor wrapped
+# over two lines is still seen and is held to the job it is written under.
+guard_problems() {
+    local text job tier floor n floors=" "
+    text="$(awk '
+        !/^[[:space:]]*#/ { print ""; next }
+        { sub(/^[[:space:]]*#/, "") }
+        /^[[:space:]]*$/ { print ""; next }
+        /^   [^ ].*   *— / { print "" }
+        { printf "%s ", $0 }
+        END { print "" }' "$1" | sed -E 's/#[0-9]+//g; s/([0-9]),([0-9])/\1\2/g; s/ +/ /g')"
+    stated() { grep -oE '[0-9]+[ -]([a-z-]+ )?(cases?|files?)|floor( of| is| at|:)? [0-9]+' | grep -oE '[0-9]+'; }
+    case "$text" in *chores.yml*) ;; *) echo "the comments do not name chores.yml" ;; esac
+    while IFS=: read -r job tier; do
+        floor="$(floor_of "$2" "$tier")"
+        [ -n "$floor" ] || { echo "chores.yml's table has no floor for $tier"; continue; }
+        floors="$floors$floor "
+        printf '%s\n' "$text" | grep -qF " $job — " || { echo "no entry for $job"; continue; }
+        for n in $(printf '%s\n' "$text" | grep -F " $job — " | stated); do
+            [ "$n" = "$floor" ] || echo "$job says $n, chores.yml says $floor"
+        done
+    done <<'JOBS'
+Build & Test:app
+Library tests:library
+Shell scripts:scripts
+JOBS
+    for n in $(printf '%s\n' "$text" | grep -vE '^ (Build & Test|Library tests|Shell scripts) — ' | stated); do
+        case "$floors" in *" $n "*) ;; *) echo "the comments say $n, which is no tier's floor" ;; esac
+    done
+}
+
 echo "agents-floors: AGENTS.md states the floors the tiers enforce"
 
 for tier in scripts library app; do
@@ -73,6 +108,10 @@ done
 found="$(problems "$REPO/AGENTS.md" "$REPO/chores.yml")"
 if [ -z "$found" ]; then ok "AGENTS.md's floors section agrees with chores.yml"
 else while IFS= read -r line; do fail "AGENTS.md floors: $line"; done <<<"$found"; fi
+
+found="$(guard_problems "$REPO/.github-guard" "$REPO/chores.yml")"
+if [ -z "$found" ]; then ok ".github-guard's comments agree with chores.yml"
+else while IFS= read -r line; do fail ".github-guard: $line"; done <<<"$found"; fi
 
 # ------------------------------------------------- the check itself, driven
 cat > "$sandbox/chores.yml" <<'TABLE'
@@ -97,6 +136,22 @@ expect none "no numbers are accepted when chores.yml is named" app library scrip
 expect "Library tests says 30, chores.yml says 32" "a stale number in a row is refused, chores.yml named or not" app "30 cases" scripts 'See `chores.yml`.'
 expect "the prose says 30, which is no tier's floor" "a stale number in the prose is refused" app library scripts $'See `chores.yml`: 30\nexecuted cases.'
 expect "Build & Test gives no floor and the section does not name chores.yml" "a row with neither is refused" app "32 cases" "31 files" "Nothing."
+
+# expect_guard <none|text> <what> <Build & Test's entry> <opening paragraph>
+expect_guard() {
+    local out
+    printf '# %s\n#\n#   Build & Test   — %s\n#   Library tests  — library.\n#   Shell scripts  — scripts.\n#\n[checks]\n\trequired = Build & Test\n' \
+        "$4" "$3" > "$sandbox/.github-guard"
+    out="$(guard_problems "$sandbox/.github-guard" "$sandbox/chores.yml")"
+    [ "$1" != none ] || set -- "" "$2"
+    if [ "$out" = "$1" ]; then ok "$2"; else fail "$2, but got: ${out:-nothing}"; fi
+}
+expect_guard none ".github-guard: no numbers are accepted when chores.yml is named" "the app (#205)." "See chores.yml."
+expect_guard none ".github-guard: the job's own floor is accepted" "a floor of 33." "See chores.yml."
+expect_guard "Build & Test says 30, chores.yml says 33" ".github-guard: a stale floor wrapped over two lines is refused" $'the floor of\n#                    30 (x).' "See chores.yml."
+expect_guard "Build & Test says 32, chores.yml says 33" ".github-guard: another job's floor is refused" "at least 32 executed cases." "See chores.yml."
+expect_guard "the comments say 30, which is no tier's floor" ".github-guard: a stale floor outside the entries is refused" "the app." "See chores.yml: 30 files."
+expect_guard "the comments do not name chores.yml" ".github-guard: comments that do not name chores.yml are refused" "the app." "Nothing."
 
 echo
 if [ "$fails" -eq 0 ]; then
