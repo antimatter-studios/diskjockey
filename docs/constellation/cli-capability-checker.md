@@ -371,6 +371,38 @@ re-verification or mirror the 1.39.7 package. The prior kernel
 verification at `5df8d8d` remains the accepted bcachefs evidence; the
 setup download needs owner attention.
 
+### Measurement at the 2026-12-22 pins
+
+The pins moved `rust-fs-xfs` to `v0.15.0`, `rust-fs-erofs` to `v0.9.0` and
+`rust-fs-squashfs` to `v0.6.0`, so those three rows were measured again. On an
+x86_64 Linux host with xfsprogs 6.13.0, erofs-utils 1.8.6 and
+squashfs-tools 4.6.1, the three fixture builders built and verified fresh
+seeds, and `--measure` installed and attested the Linux x86_64 releases. All
+25 applicable cells of the three rows are valid:
+
+| filesystem | release | exit 0 | validated exit 3 |
+|---|---|---|---|
+| xfs | `v0.15.0` | all 11 cells | none |
+| erofs | `v0.9.0` | `stat`, `ls --recursive`, `xattr` | none |
+| squashfs | `v0.6.0` | `stat`, `ls --recursive`, `xattr` | `rm`, `rmdir`, `mv`, `ln`, `ln -s`, `mkdir --parents`, `truncate`, `write --at` |
+
+| seed | SHA-256 |
+|---|---|
+| `xfs.img` | `14661a54a1ca758947fe5a3ab706724a1e52f088c74e8ed6a7d518626903d3ff` |
+| `erofs.img` | `5f8306ab9a3c156e84068345cdfb7aa16fa84e4bcc86c437cd7648e6d2c2cb2a` |
+| `squashfs.img` | `db1566290490140f483b061bc3b7ee9e87f210b599145031718c5b45e8d47d92` |
+
+With the ext4, NTFS and Btrfs cells above and the seven bcachefs cells, whose
+pins did not move, 65 of the 70 applicable cells are valid. Five are missing:
+bcachefs's `mkdir --parents`, `truncate`, `write --at` and `xattr`, and NTFS
+`xattr`. The run was given only the three seeds, so it left the other rows
+empty and exited 1. The candidate is not committed and the published TSV is
+still absent.
+
+An exit 0 says the verb ran and succeeded. It does not certify what an XFS
+write left on disk: that is the signed release validation in
+[xfs-v5-release-validation.md](../xfs-v5-release-validation.md).
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`
