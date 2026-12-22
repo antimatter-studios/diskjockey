@@ -367,6 +367,7 @@ chore pr:heads           # every promoted pull request whose head GitHub Actions
 chore queue:list         # every pull request waiting in a merge queue (cached 5 minutes)
 chore issue:list         # every open issue, oldest first, as JSON (cached per repository)
 chore branch:reap        # merged branches nothing needs (-- --apply deletes them)
+chore run:reap           # CI runs that can decide nothing (-- --apply cancels them)
 chore stranded:list      # merged pull requests whose work never reached main
 chore stranded:check     # fails while one is neither re-landed nor being restored
 chore check:scripts      # the scripts tier: every scripts/tests/*.sh guard
