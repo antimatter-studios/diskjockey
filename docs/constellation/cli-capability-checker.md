@@ -71,21 +71,24 @@ existing destination and writes `NEW_DIR/releases.tsv` plus `NEW_DIR/bin`.
 ## Running a published table
 
 Run `bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images DIR`
-to check all 84 cells. Prepare each independent seed in its own build
+to check all 70 applicable cells. Prepare each independent seed in its own build
 directory, then copy its `<filesystem>.img` and the shared `payload.bin`
 into `DIR`. Published mode validates the seven filesystem rows and all
-12 `0@tag` or `3@tag` cells per row against `SIBLING_PINS.txt` before
-downloading anything. It always installs all seven attested releases.
+12 matrix columns against `SIBLING_PINS.txt` before downloading anything:
+a cell the format supports is `0@tag` or `3@tag`, and an unsupported cell
+is `-`. It always installs all seven attested releases.
 
-The checker uses `/data.bin` for stat, removal, truncate, positioned write,
-xattrs and stream enumeration. It lists the root recursively, removes
-`/empty`, renames `/mv-src.txt` to `/moved.txt`, creates a hard link to
-`/link-target.txt` and a relative symbolic link to `data.bin`, and creates
-`/empty/new/child` with its parent. Truncate uses 4096 bytes, write reads
-`payload.bin` at file offset 1, and xattr reads `user.capability`.
-For `fs.bcachefs`, the `ls --recursive` cell invokes `tree /`.
-Each invocation gets its own fresh image copy and uses the existing
-exit-status, JSON refusal and byte-comparison checks.
+The checker uses `/data.bin` for stat, removal, truncate, positioned write
+and xattrs. Its cells cover only capabilities the format supports:
+`streams` is a cell only for NTFS, using `/data.bin:capability`, and EROFS's
+row contains only `stat`, `ls --recursive` and `xattr`. It lists the root
+recursively, removes `/empty`, renames `/mv-src.txt` to `/moved.txt`,
+creates a hard link to `/link-target.txt` and a relative symbolic link to
+`data.bin`, and creates `/empty/new/child` with its parent. Truncate uses
+4096 bytes, write reads `payload.bin` at file offset 1, and xattr reads
+`user.capability`. For `fs.bcachefs`, the `ls --recursive` cell invokes
+`tree /`. Each invocation gets its own fresh image copy and uses the
+existing exit-status, JSON refusal and byte-comparison checks.
 
 ### CLI pipe workflow
 
@@ -107,10 +110,10 @@ The existing macOS and Linux pipe jobs run independently of the replay.
 
 Run `bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
 with the same independently prepared images and payload. The executor uses
-the same 84 operations as published-table replay and verifies the attestation
-of each pinned release before running any driver. It records an observed
-exit 0 or a validated refusal (exit 3) with the pinned tag. The log retains
-the release provenance and the outcome of each attempted invocation.
+the same 70 applicable operations as published-table replay and verifies the
+attestation of each pinned release before running any driver. It records an
+observed exit 0 or a validated refusal (exit 3) with the pinned tag. The log
+retains the release provenance and the outcome of each attempted invocation.
 
 A missing fixture, a usage error or a failed refusal check leaves the
 affected cells empty and fails the run. The output includes all seven rows,
@@ -141,9 +144,10 @@ before anything is created; nothing is skipped.
 | `/mv-src.txt`, `/replace-dst.txt` | mv, and mv onto an existing destination |
 | `payload.bin` (4 KiB) | stdin for write rows |
 
-Format limits: ext4 has no named data streams, so stream verbs have no
-operand and a correct driver refuses them (exit 3). The seed is 32 MiB with
-4 KiB blocks and 256-byte inodes, so the xattr is stored in the inode.
+Format limits: ext4 has no named data streams, so ext4 has no `streams`
+cell; the published row records `-` there and never invokes a stream verb.
+The seed is 32 MiB with 4 KiB blocks and 256-byte inodes, so the xattr is
+stored in the inode.
 
 ## The ntfs seed
 
@@ -211,9 +215,10 @@ oracles; nothing links or copies them.
 | `/mv-src.txt`, `/replace-dst.txt` | mv, and mv onto an existing destination |
 | `payload.bin` (4 KiB) | stdin for write rows |
 
-XFS format limits: XFS has no named data streams, so stream verbs have no
-operand and a correct driver refuses them (exit 3). The one xattr is in the
-`user` namespace and short enough to live in the inode's attribute fork.
+XFS format limits: XFS has no named data streams, so XFS has no `streams`
+cell; the published row records `-` there and never invokes a stream verb.
+The one xattr is in the `user` namespace and short enough to live in the
+inode's attribute fork.
 mkfs.xfs refuses a filesystem below 300 MiB, so the seed is a sparse
 320 MiB file with mkfs.xfs's defaults (v5, CRCs on, 4 KiB blocks). The
 protofile owns everything as uid 0, gid 0.
@@ -248,9 +253,10 @@ links or copies them.
 | `/mv-src.txt`, `/replace-dst.txt` | mv, and mv onto an existing destination |
 | `payload.bin` (4 KiB) | stdin for write rows |
 
-Btrfs format limits: Btrfs has no named data streams, so stream verbs have
-no operand and a correct driver refuses them (exit 3). The one xattr is in
-the `user` namespace. Everything is in the top-level subvolume (id 5); the
+Btrfs format limits: Btrfs has no named data streams, so Btrfs has no
+`streams` cell; the published row records `-` there and never invokes a
+stream verb. The one xattr is in the `user` namespace. Everything is in
+the top-level subvolume (id 5); the
 seed has no other subvolume or snapshot. The seed is a sparse 256 MiB file
 with mkfs.btrfs's defaults for one device, and `--rootdir` keeps the staged
 files' owner, so the files belong to the CI user, not root.
@@ -270,7 +276,8 @@ The reference formatter imports a staged tree into a sparse 256 MiB
 `bcachefs.img`. After `bcachefs fsck -f -n -K`, the builder verifies file
 bytes, the empty directory, the hard link, the symlink, and
 `user.capability=seed` through the mounted filesystem. It publishes the
-image and `payload.bin` after unmounting. This fixture has no named streams.
+image and `payload.bin` after unmounting. This fixture has no named streams,
+so bcachefs has no `streams` cell and its published row records `-` there.
 
 For local diagnostics, omit `--kernel` to verify the seed through the
 reference userspace FUSE mount. That mode requires FUSE-enabled
@@ -287,10 +294,12 @@ empty directory through the read-only kernel mount. The exported
 `69fd32ecd2980ec1bdc27581883512529da96d67986ff76297c4b2303e4b03e8`.
 
 Measurement with that exact image and all six other independent seeds
-invoked all 84 operations using the seven attested Linux x86_64 release
-archives. The collection recorded four successes and five validated
-refusals. The remaining 75 invocations returned usage exit 2, so the
-candidate was incomplete and collection exited 1.
+invoked all 84 operations of the earlier matrix using the seven attested
+Linux x86_64 release archives. Under the corrected applicability rules the
+executor invokes 70 operations, omitting the 14 unsupported stream and
+EROFS write cells. The collection recorded four successes and five
+validated refusals. The remaining 75 invocations returned usage exit 2, so
+the candidate was incomplete and collection exited 1.
 
 On the kernel-verified seed, `fs.bcachefs` v0.4.2 succeeded at `stat` and
 recursive listing via `tree`. It refused `rm`, `rmdir`, `mv` and both
@@ -314,27 +323,35 @@ xfsprogs 6.13.0, btrfs-progs 6.14, erofs-utils 1.8.6 and squashfs-tools
 4.6.1, the six host fixture builders built and verified fresh seeds, and
 `bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
 installed and attested the seven Linux x86_64 releases and recorded 44 valid
-cells from 72 invocations: ext4 11, NTFS 11, Btrfs 11 and SquashFS 11. The
-44 cells are written as `0@<tag>` or `3@<tag>` with the exact pinned tag.
+cells from 72 invocations under the earlier matrix: ext4 11, NTFS 11,
+Btrfs 11 and SquashFS 11. Those 44 cells are all applicable under the
+corrected expectations and are written as `0@<tag>` or `3@<tag>` with the
+exact pinned tag.
 
-No local bcachefs seed was available, so its 12 rows failed preflight and
-the collection skipped them. The kernel-verified bcachefs cells from
+The corrected matrix has 70 applicable cells. The 14 unsupported cells are
+`-`: six non-NTFS `streams` cells because those formats have no named data
+streams, and EROFS's eight write-operation cells because EROFS is read-only.
+The checker no longer invokes those operations.
+
+No local bcachefs seed was available, so its rows failed preflight and the
+collection skipped them. The kernel-verified bcachefs cells from
 2026-12-15 remain the evidence at the unchanged `v0.4.2` pin: `stat` and
 `tree` exit 0, and `rm`, `rmdir`, `mv`, `ln` and `ln -s` are validated
-exit-3 refusals. Those seven cells bring the matrix to 51 of 84 valid
-cells. The remaining 33 cells are still usage exit 2 or a failed command:
-XFS's 12 cells, EROFS's 12 cells, bcachefs's `mkdir --parents`,
-`truncate`, `write --at`, `xattr` and `streams`, NTFS `xattr`, and
-`streams` on ext4, Btrfs and SquashFS. The NTFS `xattr` cell exited 1 with
-`/data.bin: EA "user.capability" not found`: that verb reads native NTFS
-extended attributes, which the seed does not contain, while the named
-stream is exposed by `streams`.
+exit-3 refusals. Those seven cells bring the matrix to 51 of 70 valid
+cells. The remaining 19 applicable cells are still usage exit 2 or a failed
+command: XFS's 11 applicable cells, EROFS's three read-side cells,
+bcachefs's `mkdir --parents`, `truncate`, `write --at` and `xattr`, and
+NTFS `xattr`. The NTFS `xattr` cell exited 1 with `/data.bin: EA
+"user.capability" not found`: that verb reads native NTFS extended
+attributes, which the seed does not contain, while the named stream is
+exposed by `streams`.
 
 The measurement wrote a seven-row candidate with the empty cells visible
 and exited 1 because it was incomplete; the candidate is not committed
-and the published TSV is still absent. Only a complete 84-cell table can
-be published, so publication and a passing replay still wait on #616,
-#612 and [rust-fs-erofs#437](https://github.com/antimatter-studios/rust-fs-erofs/issues/437).
+and the published TSV is still absent. Only a complete 70-applicable-cell
+table can be published, so publication and a passing replay still wait on
+#616, #612 and
+[rust-fs-erofs#437](https://github.com/antimatter-studios/rust-fs-erofs/issues/437).
 The `fs.ntfs xattr` result needs an owner decision on whether that verb
 should read the named stream as `user.capability` or the seed should carry
 a native `$EA`.
@@ -383,13 +400,15 @@ oracles; nothing links or copies them.
 | `/mv-src.txt`, `/replace-dst.txt` | mv, and mv onto an existing destination |
 | `payload.bin` (4 KiB) | stdin for write rows |
 
-EROFS format limits: EROFS is read-only, so a correct driver refuses every
-verb that would change the image (exit 3), with the image byte-identical;
-the operands exist so each refusal is made against a real target, not a
-missing one. EROFS has no named data streams. The one xattr is in the `user`
-namespace. The image is uncompressed, with mkfs.erofs's defaults (4 KiB
-blocks), sized to its contents, and keeps the staged files' owner, so the
-files belong to the CI user, not root.
+EROFS format limits: EROFS is read-only, so its published row contains only
+the read-side cells it supports: `stat`, `ls --recursive` and `xattr`. Its
+write-operation cells (`rm`, `rmdir`, `mv`, `ln`, `ln -s`, `mkdir --parents`,
+`truncate` and `write --at`) and `streams` cell are `-` and are not invoked.
+The operands remain in the independent seed so every supported cell has a
+real target. The one xattr is in the `user` namespace. The image is
+uncompressed, with mkfs.erofs's defaults (4 KiB blocks), sized to its
+contents, and keeps the staged files' owner, so the files belong to the CI
+user, not root.
 
 ## The squashfs seed
 
@@ -426,7 +445,8 @@ them.
 SquashFS format limits: SquashFS is read-only, so a correct driver refuses
 every verb that would change the image (exit 3), with the image
 byte-identical; the operands exist so each refusal is made against a real
-target, not a missing one. SquashFS has no named data streams. The one xattr
+target, not a missing one. SquashFS has no named data streams, so SquashFS
+has no `streams` cell and its published row records `-` there. The one xattr
 is in the `user` namespace. The image uses mksquashfs's defaults (gzip,
 128 KiB blocks, padded to 4 KiB) and keeps the staged files' owner, so the
 files belong to the CI user, not root.
