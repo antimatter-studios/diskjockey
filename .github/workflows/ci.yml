@@ -503,13 +503,60 @@ jobs:
       # the release archive rather than the Homebrew tap: `brew install`
       # on a macOS runner costs a minute or more of tap update, and this
       # is one binary.
-      - name: Install chore
+      #
+      # The tarball is checked against its release's checksums.txt and then
+      # kept in actions/cache, because every release asset is served by one
+      # host and no retry outlasts its outages (#669). When that host is
+      # down the kept copy is checked again and installed, with a warning;
+      # a checksum that does not match always fails. A run on `main` within
+      # the last seven days has to have kept a copy for other branches to
+      # find it. scripts/tests/chore-kept-copy.sh runs these steps and holds
+      # ci.yml and release.yml to the same ones.
+      - name: Download chore
+        id: chore
         shell: bash
         run: |
           ver=$(awk '$1=="chore"{print $2}' SIBLING_PINS.txt)
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://github.com/antimatter-studios/chore/releases/download/v${ver}/chore-${ver}-darwin-arm64.tar.gz" \
-            | tar -xz -C /usr/local/bin chore
-          chore --version
+          to="$RUNNER_TEMP/chore-download"
+          mkdir -p "$to"
+          rc=0
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 --fail-early -w '%{http_code}\n' \
+            -o "$to/checksums.txt" "https://github.com/antimatter-studios/chore/releases/download/v${ver}/checksums.txt" \
+            -o "$to/chore-${ver}-darwin-arm64.tar.gz" "https://github.com/antimatter-studios/chore/releases/download/v${ver}/chore-${ver}-darwin-arm64.tar.gz" \
+            > "$to/status" || rc=$?
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          bash scripts/install-chore.sh downloaded "$ver" "$rc"
+
+      # After a good download this only asks whether the copy is kept already.
+      - name: Restore the kept chore
+        id: chore-kept
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .chore-kept
+          key: ${{ steps.chore.outputs.key }}
+          lookup-only: ${{ steps.chore.outputs.downloaded == 'true' }}
+
+      - name: Install chore
+        id: chore-install
+        shell: bash
+        env:
+          CHORE_DOWNLOADED: ${{ steps.chore.outputs.downloaded }}
+        run: bash scripts/install-chore.sh install "${{ steps.chore.outputs.version }}" /usr/local/bin
+
+      - name: Keep the verified chore
+        if: steps.chore-install.outputs.fresh == 'true' && steps.chore-kept.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .chore-kept
+          key: ${{ steps.chore.outputs.key }}
+
+      - name: Remove the kept chore from the workspace
+        if: always()
+        shell: bash
+        run: rm -rf .chore-kept
 
       - name: Clone sibling projects
         shell: bash
