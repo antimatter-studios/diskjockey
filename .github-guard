@@ -25,15 +25,19 @@
 # success, ci-ok included.
 #
 # What each one is for, since "why is this required" is the question a future
-# edit needs answered:
+# edit needs answered. The floors the first three carry are the last column of
+# the tier table at the top of chores.yml and are not repeated here:
+# scripts/tests/agents-floors.sh fails when one here differs from that table.
 #
 #   Build & Test   — the app-hosted suite on macos-26, including the extension
-#                    targets. Carries the executed-case floor of 160
-#                    (ci.yml, `xcresulttool ... passedTests`), so it refuses a
-#                    run that stopped early instead of reporting no failures.
+#                    targets. Carries the `app` tier's executed-case floor
+#                    (scripts/test-app.sh, from the .xcresult summary), so it
+#                    refuses a run that stopped early instead of reporting no
+#                    failures.
 #   Library tests  — DiskJockeyLibrary, host-free, seconds rather than
-#                    minutes. Carries the floor of 215 (XCTest's "Executed N
-#                    tests" plus swift-testing's "Test run with N tests").
+#                    minutes. Carries the `library` tier's floor (XCTest's
+#                    "Executed N tests" plus swift-testing's "Test run with N
+#                    tests").
 #   Shell scripts  — scripts/ steers the pipeline, and had no gate at all
 #                    until it got one. Refuses a script that exits 0 without
 #                    printing its own "all checks passed", and refuses a glob
