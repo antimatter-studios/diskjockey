@@ -284,6 +284,14 @@ tasks:
     cmds:
       - scripts/am-branch-reap {{.CLI_ARGS}}
 
+  run:reap:
+    desc: The unfinished CI runs whose result can decide nothing, across the constellation (add -- --apply to cancel, --repo NAME, --no-cache)
+    # No `sources`, for the same reason as branch:reap. scripts/am-run-reap
+    # keeps each repository's answer for AM_GITHUB_CACHE_TTL seconds (300);
+    # --apply never uses a kept one (#677).
+    cmds:
+      - scripts/am-run-reap {{.CLI_ARGS}}
+
   stranded:list:
     desc: Merged pull requests whose work never reached main, across the constellation, with the chain each followed
     # No `sources`, for the same reason as branch:reap (#553).
