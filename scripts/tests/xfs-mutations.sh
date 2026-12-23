@@ -136,6 +136,16 @@ pin="$(awk '$1=="fs-linux-test-harness"{print $2}' "$REPO/SIBLING_PINS.txt")"
 [[ "$pin" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && ok "SIBLING_PINS.txt pins fs-linux-test-harness at the tag $pin" \
     || fail "SIBLING_PINS.txt pins fs-linux-test-harness at '${pin:-nothing}', not a vX.Y.Z tag"
 
+# THE HARNESS HAS ONE SHARED GUEST AND NO SLOT (#596). Its slot script, tasks
+# and settings are gone, so a reference to one sends a reader to something that
+# does not exist. The brackets keep this pattern from matching its own line.
+retired='vm[:]slot|vm[-]slot|FLTH[_]SLOT_|FLTH[_]KEEP_VM'
+expect_clean "nothing refers to the harness's retired VM slot" \
+    "$(git -C "$REPO" grep -nE "$retired")"
+printf 'oracle VMs take scripts/vm-%s.sh\n' slot > "$sandbox/slot.md"
+grep -qE "$retired" "$sandbox/slot.md" && ok "control: a reference to the slot script is found" \
+    || fail "control: a reference to the slot script is not found"
+
 mutate() { # mutate NAME RUBY — the workflow, changed by RUBY acting on `w`
     ruby -ryaml -e 'w = YAML.safe_load(File.read(ARGV[0]), aliases: true); eval(ARGV[2]); File.write(ARGV[1], w.to_yaml)' \
         "$WORKFLOW" "$sandbox/$1.yml" "$2"
