@@ -55,13 +55,11 @@ fs-linux-test-harness v0.16.1
 # matrix runs these binaries and records what the driver can do, so a tag
 # ahead of the bundle would credit the app with capabilities its linked
 # library does not have -- and one behind would hide ones it does.
-# scripts/check-bundle-floors.sh holds each to its bundle's version. That is
-# why rust-fs-erofs stays at v0.4.1 while v0.6.0 is published: the bundle
-# cannot move yet (diskjockey#600).
+# scripts/check-bundle-floors.sh holds each to its bundle's version.
 rust-fs-ext4         v0.9.0
 rust-fs-ntfs         v0.12.0
-rust-fs-xfs          v0.14.2
+rust-fs-xfs          v0.15.0
 rust-fs-btrfs        v0.12.0
 rust-fs-bcachefs     v0.4.2
-rust-fs-erofs        v0.4.1
-rust-fs-squashfs     v0.5.0
+rust-fs-erofs        v0.9.0
+rust-fs-squashfs     v0.6.0
