@@ -154,7 +154,27 @@ out="$("$BIN" --repo rust-fs-ext4 --check 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && ok "--check passes when every strand is covered" || fail "--check exits $rc with every strand covered: $out"
 contains "the covered strand is still listed" "antimatter-studios/rust-fs-ext4	covered	#2	by open #3" "$out"
 
-# ------------------------------------------------- 3. what it cannot read
+# ------------------------------------- 3. re-landed through a stack (#665)
+# The naming pull request was itself a stack layer: the queue squash-merged it
+# into main, and it keeps its stacked base's name. #3 and #6 are the same case
+# but for the one fact that decides it, whether main reaches their merge.
+N=antimatter-studios-rust-fs-ntfs
+echo main > "$sandbox/$N.default"
+{
+    merged 1 main feat/a m1 2026-10-01T00:00:00Z
+    merged 2 feat/a feat/b m2 2026-10-02T00:00:00Z
+    merged 3 test/layer fix/reland m3 2026-10-03T00:00:00Z "Re-lands #2."
+    merged 5 feat/a feat/c m5 2026-10-02T00:00:00Z
+    merged 6 test/layer fix/lost m6 2026-10-03T00:00:00Z "Re-lands #5."
+} | jq -s . > "$sandbox/$N.merged"
+echo '[]' > "$sandbox/$N.open"
+printf '%s\n' m1 m3 > "$sandbox/$N.reachable"
+out="$("$BIN" --repo rust-fs-ntfs 2>&1)"
+contains "a strand re-landed by a queued stack layer is re-landed" "antimatter-studios/rust-fs-ntfs	re-landed	#2	by #3" "$out"
+contains "a stacked pull request main does not reach re-lands nothing" "antimatter-studios/rust-fs-ntfs	stranded	#5	" "$out"
+contains "the pull request main does not reach is itself stranded" "antimatter-studios/rust-fs-ntfs	stranded	#6	" "$out"
+
+# ------------------------------------------------- 4. what it cannot read
 out="$("$BIN" --repo rust-fs-core 2>&1)"; rc=$?
 [ "$rc" -eq 1 ] && ok "a repository it cannot read fails the run" || fail "an unreadable repository exits $rc"
 contains "the unreadable repository is named" "antimatter-studios/rust-fs-core: could not be read" "$out"
