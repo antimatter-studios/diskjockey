@@ -55,18 +55,14 @@ check conclusions using the URLs in the receipt.
 
 ### Status of the current driver pin
 
-As of 2026-12-16, `rust-fs-xfs` 0.14.2 is the newest stable release and the
-version resolved by `dj-xfs-bundle` 0.0.0. The crate digest in the release
-asset and crates.io index matches `Cargo.lock`. The tag's CI and release
-workflows passed at `ad57ea8aab48abe245b1ae5ffbd55cafbf22a697`, including the
-Linux oracle jobs and tool attestation. [Tag CI](https://github.com/antimatter-studios/rust-fs-xfs/actions/runs/39024704986) · [Release workflow](https://github.com/antimatter-studios/rust-fs-xfs/actions/runs/39024705205)
+As of 2026-12-22, `dj-xfs-bundle` 0.0.0 resolves `rust-fs-xfs` 0.15.0, the
+newest stable release. [Release](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.15.0)
 
-The upstream release notes warn that 0.14.2 can lose data on writes. They
-report that Linux could open 60 of 200 files after a normal unmount and that
-subsequent writes could overwrite file data without reporting an error.
-Release certification needs a published driver with independently verified
-fixes for the reported write defects, followed by the signed eight-case
-application run with that driver. [Upstream release warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2)
+The release before it, 0.14.2, could lose data on writes: Linux could open 60
+of 200 files after a normal unmount, and later writes could overwrite file data
+without reporting an error. [Upstream release warning](https://github.com/antimatter-studios/rust-fs-xfs/releases/tag/v0.14.2)
+The 0.15.0 changelog lists a fix for each. Release certification still needs
+the signed eight-case application run with that driver, which has not been done.
 
 ## Runner prerequisites
 
@@ -283,7 +279,7 @@ record the measured results.
 
 The tracking audit found these closures and their implementation evidence.
 The current XFS lockfile resolves `dj-xfs-bundle` 0.0.0 and `rust-fs-xfs`
-0.14.2. These are checkout versions. The signed release run records the
+0.15.0. These are checkout versions. The signed release run records the
 versions and archive digest from the build it actually tested.
 
 | Item | Closure evidence |
