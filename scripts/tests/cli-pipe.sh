@@ -30,6 +30,8 @@
 #      missing-path error whose JSON carries "kind": "not_found" passes, and
 #      one with no kind (a released fs.ext4 v0.8.0's, byte for byte), another
 #      kind, malformed or empty stderr, bytes on stdout or exit 0 each fail;
+#      ls, stat, read and export are each asked (#616), so a tool that gets
+#      one verb wrong fails naming it, as does an export that leaves a file;
 #      and every tool the raw disk's probe routes to is put through it;
 #   6. the refused namespace operations (#414), its function run against
 #      stub tools: mkdir of an existing name and rmdir of a non-empty
@@ -428,7 +430,7 @@ else
           missing_path_kind raw "fs.$1" 1048576 "$nf/disk.img" )
     }
     case "$(judge good)" in
-        "ok raw: fs.good --offset 1048576 read /cli-pipe-no-such-path fails with kind not_found") ok "a missing-path error with kind not_found passes" ;;
+        "ok raw: fs.good --offset 1048576 ls, stat, read, export /cli-pipe-no-such-path fail with kind not_found") ok "a missing-path error with kind not_found passes" ;;
         *) fail "a missing-path error with kind not_found did not pass: $(judge good)" ;;
     esac
     for bad in nokind:"kind 'none'" wrong:"kind 'io'" garbled:"kind 'no JSON'" silent:"kind 'none'" text:"kind 'no JSON'" zero:"exited 0" stdout:"wrote 5 bytes on stdout"; do
@@ -438,6 +440,34 @@ else
             *) fail "fs.$name's missing-path error should fail with \"$want\", got: $got" ;;
         esac
     done
+    # Every verb that takes a path is asked (#616). A stub is called as
+    # `fs.NAME --offset N IMAGE VERB PATH [DEST]`, so $4 is the verb and $6
+    # export's destination; it answers correctly except where told not to.
+    good_err='{"error": "/cli-pipe-no-such-path: not found", "code": 1, "kind": "not_found"}'
+    for verb in ls stat read export; do
+        for how in nokind usage; do
+            case "$how" in
+                nokind) rc=1 bad_err='{"error": "/cli-pipe-no-such-path: not found", "code": 1}' ;;
+                usage)  rc=2 bad_err='{"error": "unrecognized subcommand", "code": 2}' ;;
+            esac
+            printf '#!/bin/sh\n[ "$4" = %s ] && { echo %q >&2; exit %s; }\necho %q >&2\nexit 1\n' \
+                "$verb" "$bad_err" "$rc" "$good_err" > "$nf/bin/fs.one"
+            chmod +x "$nf/bin/fs.one"
+            got="$(judge one)"
+            case "$got" in
+                *$'\n'*) fail "one wrong verb ($verb, $how) should give one verdict, got: $got" ;;
+                "FAIL raw: fs.one --offset 1048576 $verb "*"kind 'none'"*) ok "a tool whose $verb alone is wrong ($how) fails, naming $verb" ;;
+                *) fail "a tool whose $verb alone is wrong ($how) should fail naming $verb, got: $got" ;;
+            esac
+        done
+    done
+    printf '#!/bin/sh\n[ "$4" = export ] && : > "$6"\necho %q >&2\nexit 1\n' "$good_err" > "$nf/bin/fs.leaves"
+    chmod +x "$nf/bin/fs.leaves"
+    got="$(judge leaves)"
+    case "$got" in
+        "FAIL raw: fs.leaves --offset 1048576 export "*"left a file"*) ok "an export of a missing path that leaves a file fails the check" ;;
+        *) fail "an export of a missing path that leaves a file should fail, got: $got" ;;
+    esac
     # Wired in: the raw leg puts every tool the probe routes to through it.
     awk '/^probe_leg\(\) \{/ { on = 1 } on && /^\}/ { exit } on' "$SCRIPT" \
         | grep -qF '[ "$name" = raw ] && missing_path_kind "$name" "$tool" "$start" "$raw"' \
