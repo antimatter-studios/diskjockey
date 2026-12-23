@@ -37,10 +37,11 @@
 #                over the ext4, and on Linux ntfscat (ntfs-3g) over the NTFS,
 #                each written file read back by the tool that is not ours;
 #                every partition re-read, and sgdisk -v on the table.
-#   not found    each fs tool, asked through the raw disk's probe to read a
-#                path that does not exist, fails with the contract's JSON
-#                error on stderr, and its "kind" is "not_found" (#532): a
-#                released tool whose error lacks the kind fails the run.
+#   not found    each fs tool, asked through the raw disk's probe to ls, stat,
+#                read and export a path that does not exist, fails with the
+#                contract's JSON error on stderr, and its "kind" is
+#                "not_found" (#532, #616): a released tool whose error lacks
+#                the kind on any of them fails the run.
 #   refused      each released writable fs.<fs> is asked for two namespace
 #                operations the volume's state forbids: mkdir of an existing
 #                name and rmdir of a directory that is not empty. Both must
@@ -422,23 +423,39 @@ $LAYOUT_HERE
 EOF
 }
 
-# missing_path_kind NAME TOOL OFFSET IMAGE — TOOL, asked to read a path that
-# does not exist, exits non-zero, writes nothing on stdout, and its JSON error
-# on stderr carries "kind": "not_found" (#532). An error with no kind, another
-# kind, or no JSON at all fails, naming what the tool did print.
+# missing_path_kind NAME TOOL OFFSET IMAGE — TOOL, asked for a path that does
+# not exist by each verb that takes one (#616), exits non-zero, writes nothing
+# on stdout, and its JSON error on stderr carries "kind": "not_found" (#532).
+# An error with no kind, another kind, or no JSON at all fails, naming the
+# verb and what the tool did print; so does an export that leaves a file.
+# `get` is not here: it takes a property key, not a path. A tool right on
+# every verb gets one line, which keeps the run inside its log budget.
 missing_path_kind() {
-    local name="$1" tool="$2" off="$3" image="$4" missing=/cli-pipe-no-such-path rc kind
-    "$tool" --offset "$off" "$image" read "$missing" > "$WORK/nf.out" 2> "$WORK/nf.err"; rc=$?
-    kind="$(jq -rs 'map(objects) | last | .kind // "none"' "$WORK/nf.err" 2>/dev/null)" || kind="no JSON"
-    if [ "$rc" = 0 ]; then
-        fail "$name: $tool --offset $off read $missing, a path that does not exist, exited 0"
-    elif [ -s "$WORK/nf.out" ]; then
-        fail "$name: $tool --offset $off read $missing, a path that does not exist, wrote $(wc -c < "$WORK/nf.out" | tr -d ' ') bytes on stdout"
-    elif [ "$kind" = not_found ]; then
-        ok "$name: $tool --offset $off read $missing fails with kind not_found"
-    else
-        fail "$name: $tool --offset $off read $missing fails with kind '$kind', not not_found: $(head -c 200 "$WORK/nf.err" | tr '\n' ' ')"
-    fi
+    local name="$1" tool="$2" off="$3" image="$4" missing=/cli-pipe-no-such-path \
+          dest="$WORK/nf-dest" verb rc kind asked wrong=0
+    for verb in ls stat read export; do
+        rm -rf "$dest"; mkdir -p "$dest" || { fail "$name: could not make $dest"; return; }
+        if [ "$verb" = export ]; then
+            "$tool" --offset "$off" "$image" export "$missing" "$dest/out" > "$WORK/nf.out" 2> "$WORK/nf.err"; rc=$?
+        else
+            "$tool" --offset "$off" "$image" "$verb" "$missing" > "$WORK/nf.out" 2> "$WORK/nf.err"; rc=$?
+        fi
+        kind="$(jq -rs 'map(objects) | last | .kind // "none"' "$WORK/nf.err" 2>/dev/null)" || kind="no JSON"
+        asked="$name: $tool --offset $off $verb $missing"
+        if [ "$rc" = 0 ]; then
+            fail "$asked, a path that does not exist, exited 0"
+        elif [ -s "$WORK/nf.out" ]; then
+            fail "$asked, a path that does not exist, wrote $(wc -c < "$WORK/nf.out" | tr -d ' ') bytes on stdout"
+        elif [ "$kind" != not_found ]; then
+            fail "$asked fails with kind '$kind', not not_found: $(head -c 200 "$WORK/nf.err" | tr '\n' ' ')"
+        elif [ -n "$(ls -A "$dest")" ]; then
+            fail "$asked, a path that does not exist, left a file on the host: $(ls -A "$dest" | tr '\n' ' ')"
+        else
+            continue
+        fi
+        wrong=$((wrong + 1))
+    done
+    [ "$wrong" -gt 0 ] || ok "$name: $tool --offset $off ls, stat, read, export $missing fail with kind not_found"
 }
 
 # writable_kind KIND — KIND is a writable fs.<fs> the layout holds.
