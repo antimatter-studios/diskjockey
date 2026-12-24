@@ -79,6 +79,8 @@
 # The conditional-closure guard (#580) raises it to 89 files.
 # The library case-count guard (#579) raises it to 90 files.
 # The pull-request run guard (#612) raises it to 91 files.
+# The kept chore copy guard (#669) makes 97 files, 96 having been counted on
+# main (2026-12-22), and the floor follows the count.
 # It moves up with the suite; it never moves down.
 # The AGENTS.md floors guard (#672) makes 97 files, 96 having been counted on
 # main (2026-12-23), and the floor follows the count.

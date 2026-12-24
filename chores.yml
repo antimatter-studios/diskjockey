@@ -88,6 +88,8 @@ chore_min_version: 0.6.0
 # 65 only for the budget. The draft-switch guard is the growth that spent the
 # last of the headroom, so the row rises to 1,580 / 82,200, a quarter over
 # that measurement, and the floor to its 91 files.
+# The kept chore copy guard (#669) raises the floor to 97, the files counted
+# on 2026-12-22, within the same budget.
 #
 # The AGENTS.md floors guard (#672) raises the floor to 97, the files the glob
 # matches with it; its output fits the unchanged budget.
