@@ -1,0 +1,341 @@
+#!/usr/bin/env bash
+#
+# am-run-reap — the CI runs across the constellation whose result can no
+# longer decide anything, listed, and cancelled only when told to (#677).
+#
+#   am-run-reap                 list them, change nothing
+#   am-run-reap --apply         cancel them, each read again just before
+#   am-run-reap --repo NAME     restrict to one repository
+#   am-run-reap --no-cache      ask GitHub even when a fresh answer is kept
+#
+# WHY THIS EXISTS. A run holds its place for a scarce macOS or homelab
+# runner until it finishes, whether or not anybody can use the answer. A
+# merge queue that removes a pull request leaves the group's run queued, and
+# those runs then help time the next group out.
+#
+# IT SELECTS TWO KINDS, among runs that have not finished:
+#   - a merge_group run whose queue entry is gone. The entry is matched by
+#     its HEAD COMMIT: the branch name holds the pull request and the base
+#     commit, and a pull request queued again on an unmoved base has both
+#     the same;
+#   - a pull_request run whose commit is no longer the head of any open
+#     pull request.
+#
+# IT NEVER SELECTS a run a current queue entry still uses, a run on main or
+# the default branch, a push, tag, release or scheduled run, or the run of a
+# pull request titled `red:`, now or when it ran: a red run has to finish
+# before its fix is pushed. A workflow_dispatch run was started by somebody
+# for a reason this cannot read, so it is listed as `look` and left alone.
+# A fact that cannot be read keeps the run, and the reason is printed.
+#
+# --apply NEVER ACTS ON A KEPT ANSWER. It lists afresh, then reads the run
+# and its queue or pull requests once more just before each cancel. A cancel
+# does not end a job that is `if: always()`, so a run still open after
+# AM_RUN_REAP_SETTLE_SECS is judged again and then force-cancelled.
+#
+# Rows are tab-separated: repository, verdict, run, event, branch, reason.
+# Exit 1: a cancel was refused. 4: something could not be read. 5: rate
+# limited. 2: bad arguments.
+#
+#   AM_GITHUB_CACHE_TTL      seconds a listing is kept (300; 0 asks again)
+#   AM_RUN_REAP_JOBS         repositories asked at once (6)
+#   AM_RUN_REAP_SETTLE_SECS  wait before a force-cancel (20)
+#   AM_RUN_REAP_GH           the gh command; the tests replace it
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=constellation-repositories.sh
+. "$HERE/constellation-repositories.sh"
+# shellcheck source=github-rate-limit.sh
+. "$HERE/github-rate-limit.sh"
+# shellcheck source=github-cache.sh
+. "$HERE/github-cache.sh"
+
+GH="${AM_RUN_REAP_GH:-gh}"
+TTL="${AM_GITHUB_CACHE_TTL:-300}"
+JOBS="${AM_RUN_REAP_JOBS:-6}"
+SETTLE="${AM_RUN_REAP_SETTLE_SECS:-20}"
+APPLY=0
+ONLY_REPO=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --apply)    APPLY=1 ;;
+        --no-cache) TTL=0 ;;
+        --repo)     shift; [ $# -gt 0 ] || { echo "am-run-reap: --repo needs a name" >&2; exit 2; }; ONLY_REPO="$1" ;;
+        -h|--help)  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *)          echo "am-run-reap: unknown argument '$1'" >&2; exit 2 ;;
+    esac
+    shift
+done
+for setting in "AM_GITHUB_CACHE_TTL=$TTL" "AM_RUN_REAP_JOBS=$JOBS" "AM_RUN_REAP_SETTLE_SECS=$SETTLE"; do
+    case "${setting#*=}" in
+        ''|*[!0-9]*) echo "am-run-reap: ${setting%%=*} must be a whole number, not '${setting#*=}'" >&2; exit 2 ;;
+    esac
+done
+[ "$JOBS" -gt 0 ] || { echo "am-run-reap: AM_RUN_REAP_JOBS must be at least 1" >&2; exit 2; }
+[ "$APPLY" -eq 1 ] && TTL=0
+
+names=(); slugs=()
+for entry in "${CONSTELLATION_REPOSITORIES[@]}"; do
+    [ -n "$ONLY_REPO" ] && [ "${entry%%:*}" != "$ONLY_REPO" ] && continue
+    names+=("${entry%%:*}"); slugs+=("${entry#*:}")
+done
+if [ "${#names[@]}" -eq 0 ]; then
+    echo "am-run-reap: '$ONLY_REPO' is not a constellation repository" >&2
+    exit 2
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+US=$'\037'
+
+# id, event, branch, commit, status, head owner, link, title
+RUN_JQ='[(.id | tostring), .event, (.head_branch // ""), .head_sha, .status,
+    (.head_repository.owner.login // ""), .html_url,
+    ((.display_title // "") | gsub("[[:cntrl:]]"; " "))] | join("\u001f")'
+# number, state, head commit, title
+PULL_JQ='.[] | [(.number | tostring), .state, .head.sha,
+    (.title | gsub("[[:cntrl:]]"; " "))] | join("\u001f")'
+QUEUE_QUERY='query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) {
+    entries(first: 100) { pageInfo { hasNextPage }
+      nodes { headCommit { oid } pullRequest { number } } } } } }'
+# number, head commit or "-". No queue, or more than was asked for, is an
+# error: neither may read as "the entry is gone".
+QUEUE_JQ='.data.repository.mergeQueue
+    | if . == null then error("this branch has no merge queue")
+      elif .entries.pageInfo.hasNextPage then error("more than 100 queue entries")
+      else .entries.nodes[] | "\(.pullRequest.number)\u001f\(.headCommit.oid // "-")" end'
+
+# ------------------------------------------------------------ reading facts
+# Facts are kept in the directory $FACTS while one listing, or one check
+# before a cancel, is made: a new directory is a new reading.
+fact() { # fact <file> <gh arguments>...   0 when $FACTS/<file> holds it
+    local file="$FACTS/$1"; shift
+    [ -f "$file" ] && return 0
+    [ -f "$file.unread" ] && return 1
+    if "$GH" api "$@" > "$file.part" 2>>"$FACTS/errors"; then mv "$file.part" "$file"; return 0; fi
+    : > "$file.unread"
+    return 1
+}
+# A name that is safe in a URL and, with / as %, as a file.
+plain() { case "$1" in ''|*[!A-Za-z0-9._/-]*) return 1 ;; esac; }
+is_red() { case "$1" in [Rr][Ee][Dd]:*) return 0 ;; esac; return 1; }
+
+verdict() { VERDICT="$1"; REASON="$2"; }
+
+# Sets VERDICT and REASON:
+#   reap    its result can decide nothing
+#   look    a person's to judge
+#   keep    kept, and worth saying why
+#   unread  kept because a fact could not be read
+#   needed  kept, nothing to say
+judge() { # judge <slug> <event> <branch> <commit> <head owner> <title>
+    case "$2" in
+        merge_group)       judge_group "$1" "$3" "$4" ;;
+        pull_request)      judge_pull "$@" ;;
+        workflow_dispatch) verdict look "started by hand" ;;
+        *)                 verdict needed "a $2 run" ;;
+    esac
+}
+
+judge_group() { # judge_group <slug> <branch> <commit>
+    local slug="$1" base number file n head
+    if ! [[ "$2" =~ ^gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]{40}$ ]] || ! plain "$2"; then
+        verdict keep "its branch does not name a queue entry"; return
+    fi
+    base="${BASH_REMATCH[1]}"; number="${BASH_REMATCH[2]}"
+    file="queue.${base//\//%}"
+    if ! fact "$file" graphql -f query="$QUEUE_QUERY" -f owner="${slug%%/*}" -f name="${slug#*/}" \
+        -f branch="$base" --jq "$QUEUE_JQ"; then
+        verdict unread "the merge queue of $base could not be read"; return
+    fi
+    verdict reap "the queue entry for #$number is gone"
+    while IFS="$US" read -r n head; do
+        if [ "$head" = "$3" ]; then verdict needed "the queue entry for #$n uses it"; return; fi
+        if [ "$n" = "$number" ] && [ "$head" = - ]; then
+            verdict keep "the queue entry for #$number has no commit yet"
+        fi
+    done < "$FACTS/$file"
+}
+
+judge_pull() { # judge_pull <slug> <event> <branch> <commit> <head owner> <title>
+    local slug="$1" branch="$3" commit="$4" owner="$5" file n state head title where=""
+    if is_red "$6"; then verdict keep "its pull request was titled red: when it ran"; return; fi
+    if [ "$branch" = main ]; then verdict needed "on main"; return; fi
+    if ! fact default "repos/$slug" --jq .default_branch || [ ! -s "$FACTS/default" ]; then
+        verdict unread "the default branch could not be read"; return
+    fi
+    if [ "$branch" = "$(cat "$FACTS/default")" ]; then verdict needed "on the default branch"; return; fi
+    if ! fact open --paginate "repos/$slug/pulls?state=open&per_page=100" --jq "$PULL_JQ"; then
+        verdict unread "the open pull requests could not be read"; return
+    fi
+    while IFS="$US" read -r n state head title; do
+        if [ "$head" = "$commit" ]; then verdict needed "the head of #$n"; return; fi
+    done < "$FACTS/open"
+
+    # Which pull request it was for: a run's own list of them is empty for a
+    # fork and after a close, so the branch is asked about by name.
+    if ! plain "$branch" || ! plain "$owner"; then
+        verdict keep "its branch or owner is a name this tool does not put in a URL"; return
+    fi
+    file="head.$owner.${branch//\//%}"
+    if ! fact "$file" --paginate "repos/$slug/pulls?state=all&head=$owner:$branch&per_page=100" --jq "$PULL_JQ"; then
+        verdict unread "its pull request could not be read"; return
+    fi
+    if [ ! -s "$FACTS/$file" ]; then verdict keep "no pull request found for its branch"; return; fi
+    while IFS="$US" read -r n state head title; do
+        if is_red "$title"; then verdict keep "#$n is titled red:"; return; fi
+        if [ "$state" = open ] && [ "$head" = "$commit" ]; then verdict needed "the head of #$n"; return; fi
+        if [ "$state" = open ]; then where="#$n is at ${head:0:8}"
+        elif [ -z "$where" ]; then where="#$n is closed"; fi
+    done < "$FACTS/$file"
+    verdict reap "$where"
+}
+
+# ------------------------------------------------------------ the listing
+# Every unfinished run of one repository, judged: verdict, reason, then the
+# RUN_JQ fields. The runs are read BEFORE the queue and the pull requests, so
+# an entry or a push that arrives in between can only keep a run. Fails, so
+# that the answer is not cached, when any of it could not be read.
+collect() { # collect <slug>
+    local slug="$1" status unread=0 id event branch commit state owner link title
+    for status in queued in_progress waiting pending requested; do
+        "$GH" api --paginate "repos/$slug/actions/runs?status=$status&per_page=100" \
+            --jq ".workflow_runs[] | $RUN_JQ" >> "$FACTS/runs" 2>>"$FACTS/errors" || return 1
+    done
+    # A run that changed status between two requests is in both answers.
+    sort -t "$US" -k1,1n -u "$FACTS/runs" > "$FACTS/unfinished"
+    while IFS="$US" read -r id event branch commit state owner link title; do
+        judge "$slug" "$event" "$branch" "$commit" "$owner" "$title"
+        [ "$VERDICT" = unread ] && unread=1
+        printf '%s\n' "$VERDICT$US$REASON$US$id$US$event$US$branch$US$commit$US$state$US$owner$US$link$US$title"
+    done < "$FACTS/unfinished"
+    [ "$unread" -eq 0 ] || return 4
+}
+
+read_repository() { # read_repository <index>; its status is collect's, or 5
+    local rc
+    FACTS="$work/$1"
+    mkdir "$FACTS"; : > "$FACTS/errors"
+    github_cached "${slugs[$1]}" unfinished-runs "$TTL" collect "${slugs[$1]}" > "$FACTS/rows"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        ( github_stop_if_rate_limited am-run-reap "${names[$1]}" "$FACTS/errors" "${AM_RUN_REAP_GH:-}" ) \
+            2> "$FACTS/said" || rc=5
+    fi
+    echo "$rc" > "$FACTS/rc"
+}
+
+# In waves of $JOBS: `wait -n` is not in macOS's bash.
+i=0
+while [ "$i" -lt "${#names[@]}" ]; do
+    first="$i"
+    while [ "$i" -lt "${#names[@]}" ] && [ $((i - first)) -lt "$JOBS" ]; do
+        read_repository "$i" &
+        i=$((i + 1))
+    done
+    wait
+    for ((j = first; j < i; j++)); do
+        if [ "$(cat "$work/$j/rc" 2>/dev/null)" = 5 ]; then cat "$work/$j/said" >&2; exit 5; fi
+    done
+done
+
+# ------------------------------------------------------------ the answer
+row() { # row <repository> <verdict> <link> <event> <branch> <reason>
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@"
+}
+
+chosen=0; looks=0; kept=0; needed=0; unread=0; refused=0
+failed=()
+: > "$work/chosen"
+for i in "${!names[@]}"; do
+    rc="$(cat "$work/$i/rc" 2>/dev/null)"
+    case "$rc" in
+        0) ;;
+        4) unread=$((unread + 1)); cat "$work/$i/errors" >&2 ;;
+        *) failed+=("${names[$i]}"); cat "$work/$i/errors" >&2; continue ;;
+    esac
+    while IFS="$US" read -r v reason id event branch commit state owner link title; do
+        case "$v" in
+            reap)
+                if [ "$APPLY" -eq 1 ]; then
+                    printf '%s\n' "$i$US$id$US$link$US$event$US$branch$US$reason" >> "$work/chosen"
+                else
+                    row "${names[$i]}" "would cancel" "$link" "$event" "$branch" "$reason"
+                    chosen=$((chosen + 1))
+                fi ;;
+            look) row "${names[$i]}" look "$link" "$event" "$branch" "$reason"; looks=$((looks + 1)) ;;
+            keep|unread) row "${names[$i]}" keep "$link" "$event" "$branch" "$reason"; kept=$((kept + 1)) ;;
+            *) needed=$((needed + 1)) ;;
+        esac
+    done < "$work/$i/rows"
+done
+
+# The run and what it was for, read again from GitHub. VERDICT is `finished`
+# when there is nothing left to cancel.
+check_again() { # check_again <slug> <id>
+    local id event branch commit state owner link title
+    FACTS="$(mktemp -d "$work/again.XXXXXX")"; : > "$FACTS/errors"
+    if ! fact run "repos/$1/actions/runs/$2" --jq "$RUN_JQ" || [ ! -s "$FACTS/run" ]; then
+        verdict unread "the run could not be read again"
+    else
+        IFS="$US" read -r id event branch commit state owner link title < "$FACTS/run"
+        if [ "$state" = completed ]; then verdict finished "finished while this ran"
+        else judge "$1" "$event" "$branch" "$commit" "$owner" "$title"; fi
+    fi
+    [ "$VERDICT" = unread ] || return 0
+    cat "$FACTS/errors" >&2
+    unread=$((unread + 1))
+    if grep -qiE 'rate[ _]limit' "$FACTS/errors"; then
+        echo "am-run-reap: GitHub is rate limiting this token; stopped after cancelling $chosen run(s)" >&2
+        exit 5
+    fi
+}
+
+if [ "$APPLY" -eq 1 ]; then
+    : > "$work/cancelled"
+    while IFS="$US" read -r i id link event branch reason; do
+        check_again "${slugs[$i]}" "$id"
+        if [ "$VERDICT" != reap ]; then
+            [ "$VERDICT" = needed ] && REASON="changed while this ran: $REASON"
+            row "${names[$i]}" keep "$link" "$event" "$branch" "$REASON"; kept=$((kept + 1)); continue
+        fi
+        if ! "$GH" api -X POST "repos/${slugs[$i]}/actions/runs/$id/cancel" >/dev/null 2>"$work/refusal"; then
+            cat "$work/refusal" >&2
+            row "${names[$i]}" keep "$link" "$event" "$branch" "the cancel was refused"
+            kept=$((kept + 1)); refused=$((refused + 1)); continue
+        fi
+        row "${names[$i]}" cancelled "$link" "$event" "$branch" "$REASON"
+        chosen=$((chosen + 1))
+        printf '%s\n' "$i$US$id$US$link$US$event$US$branch" >> "$work/cancelled"
+    done < "$work/chosen"
+
+    [ -s "$work/cancelled" ] && sleep "$SETTLE"
+    while IFS="$US" read -r i id link event branch; do
+        check_again "${slugs[$i]}" "$id"
+        [ "$VERDICT" = finished ] && continue
+        if [ "$VERDICT" != reap ]; then
+            row "${names[$i]}" keep "$link" "$event" "$branch" "cancelled but still open, not forced: $REASON"
+        elif "$GH" api -X POST "repos/${slugs[$i]}/actions/runs/$id/force-cancel" >/dev/null 2>"$work/refusal"; then
+            row "${names[$i]}" force-cancelled "$link" "$event" "$branch" "still open after the cancel"
+        else
+            cat "$work/refusal" >&2
+            row "${names[$i]}" keep "$link" "$event" "$branch" "cancelled but still open: the force was refused"
+            refused=$((refused + 1))
+        fi
+    done < "$work/cancelled"
+fi
+
+verb="would cancel"; [ "$APPLY" -eq 1 ] && verb="cancelled"
+echo "am-run-reap: $verb $chosen run(s) across ${#names[@]} project(s); $looks to look at, $kept kept with a reason, $needed still needed" >&2
+if [ "${#failed[@]}" -gt 0 ]; then
+    echo "am-run-reap: ${#failed[@]} project(s) could not be read:" >&2
+    printf '    FETCH FAILED  %s\n' "${failed[@]}" >&2
+fi
+if [ "${#failed[@]}" -gt 0 ] || [ "$unread" -gt 0 ]; then
+    echo "am-run-reap: the list above is incomplete BY THAT MUCH." >&2
+    exit 4
+fi
+[ "$refused" -eq 0 ] || exit 1
+exit 0
