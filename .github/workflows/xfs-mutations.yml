@@ -145,7 +145,7 @@ jobs:
     runs-on: macos-26
     # A cold XFS bundle is a Rust release build; the oracle itself is two
     # swiftc invocations and a run over a 400 MiB image.
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

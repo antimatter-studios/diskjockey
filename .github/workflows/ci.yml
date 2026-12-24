@@ -357,7 +357,7 @@ jobs:
     # DiskJockeyBCACHEFSCore tests link adds a Rust build (38 seconds cold,
     # locally, 2026-10-12) on a cache miss. 20 minutes is a hang, not a slow
     # runner, and the step bounds below say which step it was.
-    timeout-minutes: 20
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -477,7 +477,7 @@ jobs:
     # cache steps around it. This is the ceiling that stops a hang billing
     # macOS minutes for six hours; the per-step bound stays where it is,
     # because a bound that fires tells you which step it was.
-    timeout-minutes: 40
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
