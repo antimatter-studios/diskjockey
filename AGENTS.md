@@ -378,7 +378,7 @@ chore audit:family-scripts  # every Rust crate runs core's family scripts, no co
 chore test:cli-pipe      # the released driver CLIs compose: probe -> fs --offset, pipes
 ```
 
-Note what is **not** here. diskjockey orchestrates the twelve library
+Note what is **not** here. diskjockey orchestrates the library
 repositories rather than being one of them, so it has no `staticlib` and no
 `artifact` — the two tasks every sibling exposes. A task named after something
 this repository does not do would be a lie a reader could act on.
@@ -428,20 +428,22 @@ run (through `xcbeautify` when installed) and is held to the same budget.
 The failure this project keeps meeting is an **absence**: a run that stops
 early reports no failures at all, so nothing that greps for a failure can see
 it. Only a count can. Each of the three jobs therefore refuses a run that did
-less than a measured amount of work:
+less than a measured amount of work. **The floors are the last column of the
+tier table at the top of `chores.yml`**, and are not repeated here: a copy goes
+stale, and `scripts/tests/agents-floors.sh` fails if one comes back and
+disagrees.
 
-| job | floor | counted from |
+| job | row in `chores.yml` | counted from |
 |---|---|---|
-| `Build & Test` | 85 executed cases | `xcresulttool get test-results summary` on the retained `.xcresult` — **not** the console text, which double-counted once and undercounted once |
-| `Library tests` | 542 executed cases | XCTest's `Executed N tests` plus swift-testing's `Test run with N tests`, both frameworks being in that target |
-| `Shell scripts` | 48 test files | the glob's own match count |
+| `Build & Test` | `app` | `xcresulttool get test-results summary` on the retained `.xcresult` — **not** the console text, which double-counted once and undercounted once |
+| `Library tests` | `library` | XCTest's `Executed N tests` plus swift-testing's `Test run with N tests`, both frameworks being in that target |
+| `Shell scripts` | `scripts` | the glob's own match count |
 
 Every floor is written down beside the measurement and the run that produced
-it. **A floor moves up with its suite; it never moves down.** The one
-exception is `Build & Test` while #196 moves the volume mirrors out of it: each
-step lowers it by the mirror's cases and raises `Library tests` by more. Raising one is a
-deliberate edit carrying a new measurement — lowering one to make a run green
-is the defect it exists to catch.
+it. **A floor moves up with its suite; it never moves down.** Raising one is a
+deliberate edit carrying a new measurement, in `chores.yml` and in the tier's
+script together — lowering one to make a run green is the defect it exists to
+catch.
 
 ### The contract every shell test signs
 
