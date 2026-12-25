@@ -159,6 +159,34 @@ TEST_DRIVER="DROP" CLI_PIN="v9.9.9" lock cli-driver-missing "$floor"
 TEST_DRIVER="9.9.9"
 CLI_PIN="v9.9.9"
 
+# A DRIVER FLOOR BINDS ITS OWN BUNDLE ONLY (#600, #612). The EROFS bundle sat
+# at 0.4.1, without the 0.5.0 and 0.6.0 reader fixes, while the image readers
+# it links were on an older core. The case is this repository's own lockfile
+# with the driver put back at 0.4.1, so it also proves the floor is looked up
+# by the real bundle's name.
+echo
+echo "check-bundle-floors: the EROFS bundle stays at or above the reader fixes"
+
+erofs_lock() { # erofs_lock <case> <version>
+    local d="$sandbox/$1"
+    mkdir -p "$d/scripts" "$d/rust-bundles/dj-erofs-bundle"
+    cp "$REPO/scripts/check-bundle-floors.sh" "$d/scripts/"
+    awk -v v="$2" '
+        $0 == "name = \"rust-fs-erofs\"" { print; hit = 1; next }
+        hit && /^version = / { print "version = \"" v "\""; hit = 0; next }
+        { print }
+    ' "$REPO/rust-bundles/dj-erofs-bundle/Cargo.lock" > "$d/rust-bundles/dj-erofs-bundle/Cargo.lock"
+    printf 'rust-fs-erofs v%s\n' "$2" > "$d/SIBLING_PINS.txt"
+    OUT="$(bash "$d/scripts/check-bundle-floors.sh" 2>&1)"; RC=$?
+}
+erofs_lock erofs-0.4.1 0.4.1
+[ "$RC" != 0 ] && [[ "$OUT" == *"dj-erofs-bundle: rust-fs-erofs 0.4.1 is below the required floor"* ]] \
+    && ok "rust-fs-erofs 0.4.1 is refused, by name" \
+    || fail "the EROFS bundle at rust-fs-erofs 0.4.1 was not refused by name (rc=$RC): $OUT"
+erofs_lock erofs-newer 99.0.0
+[ "$RC" = 0 ] && ok "control: the same lockfile with a newer driver passes" \
+    || fail "the EROFS lockfile with a newer driver was refused (rc=$RC): $OUT"
+
 bash "$REPO/scripts/check-bundle-floors.sh" --self-test >/dev/null 2>&1 \
     && ok "--self-test still passes" || fail "--self-test fails"
 

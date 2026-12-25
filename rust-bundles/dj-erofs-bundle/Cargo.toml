@@ -14,11 +14,13 @@ name = "dj_erofs_bundle"
 crate-type = ["staticlib"]
 
 [dependencies]
-rust-fs-erofs = "0.4.1"
-rust-img-qcow2 = "0.6.1"
-rust-img-vhd = "0.6.1"
-rust-img-vhdx = "0.6.1"
-rust-img-vmdk = "0.5.1"
+# `ffi` is the C ABI: from 0.9.0 the driver compiles its fs_erofs_* exports only
+# when asked, and the extension links nothing else.
+rust-fs-erofs = { version = "0.9.1", features = ["ffi"] }
+rust-img-qcow2 = "0.8.0"
+rust-img-vhd = "0.8.0"
+rust-img-vhdx = "0.8.0"
+rust-img-vmdk = "0.7.0"
 
 [profile.release]
 lto = true
