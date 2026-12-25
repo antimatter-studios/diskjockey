@@ -23,7 +23,7 @@ chore_min_version: 0.6.0
 # is about a quarter over the measurement, and each row says what it is:
 #
 #   tier      lines    bytes   measured (lines / bytes)     headroom   floor
-#   scripts    1580    82200   1,265 / 65,747 (92 files)    25% / 25%  99 files
+#   scripts    1580    82200   1,265 / 65,747 (92 files)    25% / 25%  100 files
 #   library    4510   350000   3,548 / 274,815              27% / 27%  720 cases
 #   app        5200   950000   4,119 / 750,848 (raw)        26% / 27%  90 cases
 #   cli-pipe    270    16200   213 / 12,909 (Linux)         27% / 25%  25 macOS, 37 Linux
@@ -96,6 +96,9 @@ chore_min_version: 0.6.0
 # The run reaper's guard (#677) raises the floor to 99, the files the glob
 # matches on 2026-12-24 (98 on main at 43b46e89 plus this guard), within the
 # same budget.
+# The latest-pins guard raises the floor to 100, the files the glob matches
+# on 2026-12-26 (99 on main at 61ff9037 plus this guard), within the same
+# budget.
 #
 # cli-pipe is not a fourth tier: it installs other repositories' releases and
 # runs in its own scheduled workflow, not in `chore test` (#292). Its row is

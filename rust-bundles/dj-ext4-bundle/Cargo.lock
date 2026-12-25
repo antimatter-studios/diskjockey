@@ -200,9 +200,9 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-core"
-version = "0.5.2"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8d5109c3aff2e9fbeedd31aee4a10c618f38b9fc09a000b35c707a92b8c2aaf"
+checksum = "f0d24900983564472f0aa60cebc90523f75e25c6386aa4404d0c135a090bfc8a"
 dependencies = [
  "serde",
  "sha2",
@@ -210,9 +210,9 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-ext4"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f4a4cd7443ef5c484437b033ce8f9524e1aa237416cd8d38e35ba0733a7dd2f"
+checksum = "9a961c598444a1e2251ca8efdc246773ce1ac2d29417fb96d9d237885151e3b6"
 dependencies = [
  "bitflags",
  "caseless",
@@ -225,9 +225,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-qcow2"
-version = "0.7.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e63c45180ec503b45510b544c6af73cf01233c8312774afc319016db04d9ce3"
+checksum = "5f264899fed841b5e5cbf20791e77868b866246cdd61ecdaab38efc50193cefd"
 dependencies = [
  "flate2",
  "rust-fs-core",
@@ -237,9 +237,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-vhd"
-version = "0.7.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0335e5b818bd91fa2b8a7bef93e883190e8dd577a8a4d127c59bb0ec59fb55a1"
+checksum = "41867e93c4f05a65f0baf76cf3f1c3b4b02edab9c8c134e1546906fad3e9c10d"
 dependencies = [
  "rust-fs-core",
  "serde",
@@ -247,9 +247,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-vhdx"
-version = "0.7.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cab7f609ea1c50de087d4870e0ea1362614d21f47eff96f183a163842851cc8"
+checksum = "bb46c1c5bdc4dea27a3e7bc40bd288e85fcb40e5d8ddebf695fdd5324dbf907b"
 dependencies = [
  "crc32c",
  "rust-fs-core",
@@ -258,9 +258,9 @@ dependencies = [
 
 [[package]]
 name = "rust-img-vmdk"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42ad1d2d68d646487a4b181c121bbe4b49f54c91bc4b5f6b1b7d805edbe3b8cf"
+checksum = "56f28c54d9be04f8aa1518a5c12f861c99f232437de895d20777c360e7ced228"
 dependencies = [
  "flate2",
  "rust-fs-core",

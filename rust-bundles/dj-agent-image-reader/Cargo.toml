@@ -9,7 +9,7 @@ license = "MIT"
 crate-type = ["staticlib"]
 
 [dependencies]
-rust-img-vhdx = "=0.6.1"
-rust-img-qcow2 = "=0.6.1"
-rust-fs-core = "=0.3.17"
+rust-img-vhdx = "=0.9.0"
+rust-img-qcow2 = "=0.9.0"
+rust-fs-core = "=0.7.2"
 libc = "0.2"
