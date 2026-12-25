@@ -4,11 +4,12 @@ The macOS application, and the constellation's coordination layer. Two halves
 that share a checkout:
 
 - **The app.** A SwiftUI host (`DiskJockeyApplication/`), an unsandboxed XPC
-  helper (`DiskJockeyAgent/`), a File Provider extension and six FSKit
+  helper (`DiskJockeyAgent/`), a File Provider extension and seven FSKit
   extensions (`DiskJockeyEXT4/`, `DiskJockeyNTFS/`, `DiskJockeyXFS/`,
-  `DiskJockeyBTRFS/`, `DiskJockeyEROFS/`, `DiskJockeySQUASHFS/`), over a shared
-  Swift framework (`DiskJockeyLibrary/`). **It links static libraries built
-  from the Rust driver crates** — one per filesystem, from
+  `DiskJockeyBCACHEFS/`, `DiskJockeyBTRFS/`, `DiskJockeyEROFS/`,
+  `DiskJockeySQUASHFS/`), over a shared Swift framework
+  (`DiskJockeyLibrary/`). **It links static libraries built from the Rust
+  driver crates** — one per filesystem, from
   `rust-bundles/dj-<fs>-bundle` into `lib/bundle_<fs>/` — plus the Go
   network drivers' archives from the `../go-networkfs` sibling.
 - **The coordination layer.** `scripts/am-*` (`am-overview`, `am-ledger`,
@@ -26,7 +27,7 @@ than duplicating them:
   `## What works` / `## What doesn't work`.
 - **`SIBLING_PINS.txt`** → which ref of each sibling the app is built against,
   and why they are tags.
-- **`.github-guard`** → the three required checks, and what each one is for.
+- **`.github-guard`** → the four required checks, and what each one is for.
 - **`docs/constellation/`** → the scan, the plan and the evidence behind them.
 
 The section between the BEGIN/END markers below is **shared, byte-identical,
