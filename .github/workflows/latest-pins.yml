@@ -1,0 +1,63 @@
+name: latest pins
+
+# The policy is that every pin names the latest released version. The check
+# and update are one script, scripts/pin-latest.sh, which resolves each
+# sibling from crates.io or its GitHub releases at run time and records the
+# source of every answer. This workflow runs it continuously: safe updates
+# land in a draft pull request, and any pin whose latest release cannot yet
+# be applied coherently (for example two incompatible rust-fs-core lines)
+# fails the run by name so it is not silently stale.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-pins:
+    name: Resolve and update pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve latest versions and update pins
+        shell: bash
+        run: |
+          set +e
+          bash scripts/pin-latest.sh --update --record tmp/resolved-pins.tsv
+          status=$?
+          set -e
+          echo "pin-latest status: $status"
+          cat tmp/resolved-pins.tsv 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B chore/latest-pins
+            mkdir -p changelog.d
+            printf '%s\n' '### Changed' '- Pins are brought up to the latest released versions of their siblings.' > changelog.d/chore-latest-pins.md
+            git add -A SIBLING_PINS.txt rust-bundles .github/workflows/ci.yml changelog.d/chore-latest-pins.md
+            git commit -m "chore: pins name the latest released sibling versions" \
+              -m "- scripts/pin-latest.sh resolved every pin from its authoritative registry" \
+              -m "- resolved versions and sources are recorded in the pull request body"
+            remote_url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git push --force "$remote_url" "HEAD:refs/heads/chore/latest-pins"
+            record="$(cat tmp/resolved-pins.tsv)"
+            body="$(printf 'Resolved at run time by scripts/pin-latest.sh:\n\n```\n%s\n```\n' "$record")"
+            if gh pr view chore/latest-pins --json number >/dev/null 2>&1; then
+              gh pr edit chore/latest-pins --body "$body"
+            else
+              gh pr create --draft --base main --head chore/latest-pins \
+                --title "chore: pins name the latest released sibling versions" --body "$body"
+            fi
+          fi
+          exit "$status"
+        env:
+          GH_TOKEN: ${{ github.token }}

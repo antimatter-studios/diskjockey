@@ -86,6 +86,8 @@
 # main (2026-12-23), and the floor follows the count.
 # The run reaper's guard (#677) makes 99 files, 99 counted on 2026-12-24
 # (98 on main at 43b46e89 plus this guard), and the floor follows the count.
+# The latest-pins guard makes 100 files, 99 counted on main (2026-12-24),
+# and the floor follows the count.
 #
 # `rc`, not `status`: `status` is READ-ONLY in zsh, so a loop written with it
 # works under bash and dies with "read-only variable" anywhere else.
@@ -95,7 +97,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
-FLOOR=99
+FLOOR=100
 
 # The raw loop, whose whole output is the tier's log. Failure lines carry a
 # TIER-FAIL prefix so the quiet verdict below can name them without a tail.

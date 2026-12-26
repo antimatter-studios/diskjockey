@@ -26,7 +26,7 @@
 # must sit at or above this repository's chore_min_version, and at or above the
 # floor of the go-networkfs ref pinned below, the one sibling chore builds
 # here. scripts/check-chore-pin.sh holds the first two to that.
-chore               0.8.0
+chore               0.25.0
 
 # project           ref
 # -------           ---
@@ -38,7 +38,7 @@ go-networkfs        v0.3.0
 # alone would leave unpinned (#239). It is released from rust-disk-partitions,
 # of which it is a workspace member, on blk-probe-v tags (#541). Raise it to
 # a tag whose release carries that tarball.
-rust-blk-probe      blk-probe-v0.2.0
+rust-blk-probe      blk-probe-v0.2.2
 
 # fs-linux-test-harness is NOT BUILT either. It is the disposable Linux VM the
 # XFS FSKit mutation oracle's Linux half runs in (scripts/xfs-mutations-vm.sh,
@@ -56,11 +56,15 @@ fs-linux-test-harness v0.16.1
 # matrix runs these binaries and records what the driver can do, so a tag
 # ahead of the bundle would credit the app with capabilities its linked
 # library does not have -- and one behind would hide ones it does.
-# scripts/check-bundle-floors.sh holds each to its bundle's version.
-rust-fs-ext4         v0.9.0
-rust-fs-ntfs         v0.12.0
+# scripts/check-bundle-floors.sh holds each to its bundle's version. The
+# latest driver releases for xfs and squashfs still require rust-fs-core ^0.5,
+# while the latest image readers require ^0.7.1; those two bundles keep image
+# readers that share their driver's core until the drivers move (reported by
+# scripts/pin-latest.sh --check).
+rust-fs-ext4         v0.10.0
+rust-fs-ntfs         v0.13.0
 rust-fs-xfs          v0.15.0
-rust-fs-btrfs        v0.12.0
+rust-fs-btrfs        v0.13.0
 rust-fs-bcachefs     v0.5.0
 rust-fs-erofs        v0.9.1
 rust-fs-squashfs     v0.6.0
