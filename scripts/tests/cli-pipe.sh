@@ -147,6 +147,53 @@ else
     fail "cli-pipe.yml: ${out:-could not be read}"
 fi
 
+# The matrix is independently runnable, even when the pipe smoke tests fail.
+if out="$(ruby -ryaml - "$WORKFLOW" "$REPO/scripts/cli-capability-matrix.sh" 2>&1 <<'RUBY'
+    workflow = YAML.safe_load(File.read(ARGV[0]))
+    paths = (workflow["on"] || workflow[true]).dig("pull_request", "paths") || []
+    bad = []
+    %w[scripts/cli-capability-matrix.sh scripts/cli-capability-rows.awk
+       scripts/install-cli-capabilities.sh scripts/*-capability-fixture.sh
+       scripts/oracles/bcachefs-capability-setup.sh fs-linux-test-harness-cli-capabilities.toml
+       scripts/quiet-run.sh docs/constellation/cli-capability-matrix.tsv SIBLING_PINS.txt].each do |path|
+      bad << "missing pull-request path #{path}" unless paths.include?(path)
+    end
+    job = workflow.fetch("jobs", {}).fetch("cli-capabilities-linux", {})
+    unless job["runs-on"] == "ubuntu-24.04" && !job.key?("needs") && !job.key?("if") && !job["continue-on-error"]
+      bad << "matrix must run independently on Linux x86_64 with failures visible"
+    end
+    steps = job.fetch("steps", [])
+    runs = steps.map { |step| step["run"].to_s }.join("\n")
+    unless runs.include?("for fs in ext4 ntfs xfs btrfs erofs squashfs;") && runs.include?("scripts/$fs-capability-fixture.sh")
+      bad << "missing independent seed builders for the six host filesystems"
+    end
+    %w[e2fsprogs ntfs-3g xfsprogs btrfs-progs erofs-utils squashfs-tools attr jq].each do |pkg|
+      bad << "missing reference tool package #{pkg}" unless runs.match?(/apt-get install[^\n]*\b#{Regexp.escape(pkg)}\b/)
+    end
+    unless runs.include?("bcachefs-capability-fixture.sh") && runs.include?("--kernel")
+      bad << "bcachefs must build and verify a kernel-mounted fixture"
+    end
+    command = "bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images tmp/capability-images"
+    unless steps.any? { |step| step["run"] == command && !step.key?("if") && !step["continue-on-error"] }
+      bad << "missing unconditional published matrix replay"
+    end
+    unless steps.any? { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") &&
+      step["if"] == "always()" && step.dig("with", "path").to_s.lines.map(&:strip).include?("tmp/logs/") }
+      bad << "matrix job must keep tmp/logs/ on failure"
+    end
+    executor = File.read(ARGV[1])
+    unless executor.match?(/"\$ROOT\/scripts\/quiet-run\.sh"[^\n]* cli-capability-matrix [1-9][0-9]* [1-9][0-9]* --/)
+      bad << "matrix executor must use quiet-run.sh with an output budget"
+    end
+    puts bad
+    exit(bad.empty? ? 0 : 1)
+RUBY
+)"; then
+    ok "the Linux job runs the published capability matrix with reference fixtures, a budget and retained logs"
+else
+    fail "cli-pipe.yml matrix wiring: ${out:-could not be read}"
+fi
+
 # The run is budgeted like a tier, and chores.yml's table records the numbers.
 budget="$(grep -oE 'quiet-run\.sh.* cli-pipe [0-9]+ [0-9]+ --' "$SCRIPT" | head -1 | awk '{for (i = 1; i <= NF; i++) if ($i == "cli-pipe") { print $(i + 1), $(i + 2); exit }}')"
 row="$(grep -E '^#[[:space:]]+cli-pipe[[:space:]]+[0-9]+[[:space:]]+[0-9]+' "$REPO/chores.yml" | head -1 | awk '{print $3, $4}')"
@@ -155,7 +202,7 @@ else fail "chores.yml's cli-pipe row says '${row:-nothing}' where the script enf
 
 required="$(git config -f "$REPO/.github-guard" --get-all checks.required 2>/dev/null)"
 advisory="$(git config -f "$REPO/.github-guard" --get-all checks.advisory 2>/dev/null)"
-for name in 'CLI pipe' 'CLI pipe (Linux)'; do
+for name in 'CLI pipe' 'CLI pipe (Linux)' 'CLI capabilities (Linux)'; do
     if printf '%s\n' "$required" | grep -qxF "$name"; then
         fail "$name is a required check, but it tests other repositories' releases"
     elif printf '%s\n' "$advisory" | grep -qxF "$name"; then
