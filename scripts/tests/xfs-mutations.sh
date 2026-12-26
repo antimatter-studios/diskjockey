@@ -73,6 +73,23 @@ workflow_problems() {
             p.("#{id} runs the guest script on the runner") if run.include?("xfs-mutations-linux.sh")
           end
         end
+        uploads = {}
+        downloads = []
+        jobs.each do |id, job|
+          (job["steps"] || []).each do |s|
+            uses = s["uses"].to_s
+            name = (s["with"] || {})["name"].to_s
+            if uses.start_with?("actions/upload-artifact@")
+              uploads[name] = id
+            elsif uses.start_with?("actions/download-artifact@")
+              downloads << [id, name]
+            end
+          end
+        end
+        downloads.each do |id, name|
+          p.("job #{id} downloads artifact #{name.inspect}, which no job uploads") unless uploads.key?(name)
+          p.("job #{id} downloads artifact #{name.inspect}, whose name changes on a failed-job rerun") if name.include?("github.run_attempt")
+        end
         { "image" => "create", "verify" => "verify" }.each do |id, action|
           job = jobs[id] or next
           steps = job["steps"] || []
@@ -159,6 +176,8 @@ expect_refused "a verify job that leaves the runner xfsprogs usable is refused" 
     "$(mutate poison 'w["jobs"]["verify"]["steps"].reject! { |x| x["run"].to_s.include?("belong in the VM") }')"
 expect_refused "a workflow that pull requests changing DiskJockeyXFS/ do not run is refused" \
     "$(mutate paths '(w[true] || w["on"])["pull_request"]["paths"].delete("DiskJockeyXFS/**")')"
+expect_refused "a handoff artifact whose name changes on a failed-job rerun is refused" \
+    "$(mutate attempt 'w["jobs"]["image"]["steps"].find { |x| x["uses"].to_s.start_with?("actions/upload-artifact@") }["with"]["name"] = "xfs-mutations-image-${{ github.run_id }}-${{ github.run_attempt }}"; w["jobs"]["native"]["steps"].find { |x| x["uses"].to_s.start_with?("actions/download-artifact@") }["with"]["name"] = "xfs-mutations-image-${{ github.run_id }}-${{ github.run_attempt }}"')"
 
 # ------------------------------------------------- 3: the guest and its tools
 expect_clean "the guest script works on its own disk, never on the share" "$(guest_problems "$GUEST")"

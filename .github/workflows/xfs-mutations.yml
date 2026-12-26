@@ -125,7 +125,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: xfs-mutations-image-${{ github.run_id }}-${{ github.run_attempt }}
+          name: xfs-mutations-image-${{ github.run_id }}
           path: tmp/xfs-mutations/
           retention-days: 3
           if-no-files-found: error
@@ -145,7 +145,7 @@ jobs:
     runs-on: macos-26
     # A cold XFS bundle is a Rust release build; the oracle itself is two
     # swiftc invocations and a run over a 400 MiB image.
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -177,7 +177,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: xfs-mutations-image-${{ github.run_id }}-${{ github.run_attempt }}
+          name: xfs-mutations-image-${{ github.run_id }}
           path: tmp/xfs-mutations
 
       # An artifact keeps no empty directory, so the one the expected bytes
@@ -194,7 +194,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: xfs-mutations-changed-${{ github.run_id }}-${{ github.run_attempt }}
+          name: xfs-mutations-changed-${{ github.run_id }}
           path: tmp/xfs-mutations/
           retention-days: 3
           if-no-files-found: error
@@ -248,7 +248,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: xfs-mutations-changed-${{ github.run_id }}-${{ github.run_attempt }}
+          name: xfs-mutations-changed-${{ github.run_id }}
           path: tmp/xfs-mutations
 
       - name: Check the changed image with xfs_repair -n, xfs_db, xfs_logprint and the kernel, in the VM
