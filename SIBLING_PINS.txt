@@ -38,7 +38,7 @@ go-networkfs        v0.3.0
 # alone would leave unpinned (#239). It is released from rust-disk-partitions,
 # of which it is a workspace member, on blk-probe-v tags (#541). Raise it to
 # a tag whose release carries that tarball.
-rust-blk-probe      blk-probe-v0.2.2
+rust-blk-probe      blk-probe-v0.2.3
 
 # fs-linux-test-harness is NOT BUILT either. It is the disposable Linux VM the
 # XFS FSKit mutation oracle's Linux half runs in (scripts/xfs-mutations-vm.sh,
