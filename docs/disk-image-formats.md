@@ -7,8 +7,8 @@ per-format glue.
 
 Convention recap:
 - GitHub repo: `antimatter-studios/rust-img-<name>`
-- crates.io package: `am-img-<name>`
-- lib name: `<name>` (so `use vhd::Reader`, `use vmdk::Reader`, ...)
+- crates.io package: `rust-img-<name>`
+- lib name: `img_<name>` (so `use img_vhd::Reader`, `use img_vmdk::Reader`, ...)
 - Trait surface: `impl fs_core::BlockRead [+ BlockDevice]`
 
 ## Status legend
@@ -22,26 +22,26 @@ Convention recap:
 
 | Format | Crate | Status | RO/RW priority | Notes |
 |---|---|---|---|---|
-| QCOW2 | `am-img-qcow2` | Done (RO) | RW next | Uncompressed + zlib + backing chain. Write path: refcount table + cluster alloc + crash-safety ordering. |
-| Raw image | `am-img-raw` | Planned | RW trivial | `.img`, `.bin`, `.iso`-as-raw. Literally just `FileDevice` — could be a 30-line crate or skip and use `fs_core::FileDevice` directly. |
-| VHD | `am-img-vhd` | Planned | RO first | Microsoft fixed/dynamic/differencing. Footer at end of file (fixed) or footer + dynamic header + BAT (dynamic). Differencing = backing chain analogue. |
-| VHDX | `am-img-vhdx` | Planned | RO first | Modern Hyper-V format. 64 TB limit, log-structured metadata, larger sector sizes (4K). More complex than VHD. |
-| VMDK | `am-img-vmdk` | Planned | RO first | VMware. Multiple subformats — monolithic-sparse, flat, stream-optimized, 2GbMaxExtent. Descriptor file (text) + extents (binary). Stream-optimized uses zlib per grain. |
-| VDI | `am-img-vdi` | Stretch | RO | VirtualBox. Simpler than VMDK but smaller install base. Block map + fixed-size data blocks. |
-| DMG | `am-img-dmg` | Stretch | RO | Apple. Complex: KOLY trailer + property list + UDIF blocks (raw / zlib / bzip2 / lzfse / lzma). Often contains HFS+ or APFS — needs those drivers downstream. |
-| sparseimage | `am-img-sparseimage` | Stretch | RO first | Apple single-file sparse. Band-based allocation similar in spirit to qcow2 clusters. |
-| sparsebundle | `am-img-sparsebundle` | Stretch | RO first | Apple directory-based. Each band is a separate file under `bands/` — handy for incremental backup. Time Machine on network volumes uses this. |
-| ISO 9660 | `am-img-iso` | Stretch | RO only | Optical media. Also a *filesystem*, so could live as `am-fs-iso9660` under the fs-* family instead. Decision: container if the consumer mainly wants a flat byte stream, fs if they want to walk the directory tree. Probably fs. |
-| UDF | `am-img-udf` | Stretch | RO first | Universal Disk Format. DVD/Blu-ray + a few odd USB drives. Same fs-vs-container dilemma as ISO. |
-| SquashFS | `am-fs-squashfs` | Stretch | RO only | Compressed read-only fs. Belongs in fs-* family, not img-*. Linux live ISOs and embedded systems. |
+| QCOW2 | `rust-img-qcow2` | Done (RO) | RW next | Uncompressed + zlib + backing chain. Write path: refcount table + cluster alloc + crash-safety ordering. |
+| Raw image | `rust-img-raw` | Planned | RW trivial | `.img`, `.bin`, `.iso`-as-raw. Literally just `FileDevice` — could be a 30-line crate or skip and use `fs_core::FileDevice` directly. |
+| VHD | `rust-img-vhd` | Planned | RO first | Microsoft fixed/dynamic/differencing. Footer at end of file (fixed) or footer + dynamic header + BAT (dynamic). Differencing = backing chain analogue. |
+| VHDX | `rust-img-vhdx` | Planned | RO first | Modern Hyper-V format. 64 TB limit, log-structured metadata, larger sector sizes (4K). More complex than VHD. |
+| VMDK | `rust-img-vmdk` | Planned | RO first | VMware. Multiple subformats — monolithic-sparse, flat, stream-optimized, 2GbMaxExtent. Descriptor file (text) + extents (binary). Stream-optimized uses zlib per grain. |
+| VDI | `rust-img-vdi` | Stretch | RO | VirtualBox. Simpler than VMDK but smaller install base. Block map + fixed-size data blocks. |
+| DMG | `rust-img-dmg` | Stretch | RO | Apple. Complex: KOLY trailer + property list + UDIF blocks (raw / zlib / bzip2 / lzfse / lzma). Often contains HFS+ or APFS — needs those drivers downstream. |
+| sparseimage | `rust-img-sparseimage` | Stretch | RO first | Apple single-file sparse. Band-based allocation similar in spirit to qcow2 clusters. |
+| sparsebundle | `rust-img-sparsebundle` | Stretch | RO first | Apple directory-based. Each band is a separate file under `bands/` — handy for incremental backup. Time Machine on network volumes uses this. |
+| ISO 9660 | `rust-img-iso` | Stretch | RO only | Optical media. Also a *filesystem*, so could live as `rust-fs-iso9660` under the fs-* family instead. Decision: container if the consumer mainly wants a flat byte stream, fs if they want to walk the directory tree. Probably fs. |
+| UDF | `rust-img-udf` | Stretch | RO first | Universal Disk Format. DVD/Blu-ray + a few odd USB drives. Same fs-vs-container dilemma as ISO. |
+| SquashFS | `rust-fs-squashfs` | Stretch | RO only | Compressed read-only fs. Belongs in fs-* family, not img-*. Linux live ISOs and embedded systems. |
 | QCOW (v1) | — | Skip | — | Original qemu format. Superseded by qcow2 ~15 years ago. Not worth the bytes. |
 | QED | — | Skip | — | QEMU Enhanced Disk. Abandoned by upstream qemu. |
-| Parallels HDD | `am-img-phd` | Skip | — | Spec partially reverse-engineered. Small install base. Revisit only if a user asks. |
+| Parallels HDD | `rust-img-phd` | Skip | — | Spec partially reverse-engineered. Small install base. Revisit only if a user asks. |
 | CHD | — | Skip | — | MAME/emulator format. Not relevant to filesystem mounting. |
 
 ## Format brief
 
-### QCOW2 ([am-img-qcow2](https://github.com/antimatter-studios/rust-img-qcow2))
+### QCOW2 ([rust-img-qcow2](https://github.com/antimatter-studios/rust-img-qcow2))
 
 Already shipped. Spec: <https://github.com/qemu/qemu/blob/master/docs/interop/qcow2.txt>.
 Outstanding work captured separately:
@@ -56,7 +56,7 @@ Outstanding work captured separately:
 ### Raw image (`.img`, `.bin`, `.iso`-as-raw)
 
 A regular file with no header. `fs_core::FileDevice::open` already
-handles this. A dedicated `am-img-raw` crate could add MIME-style
+handles this. A dedicated `rust-img-raw` crate could add MIME-style
 extension detection + size validation, but it's borderline pointless
 since `FileDevice` already exposes `BlockRead/BlockDevice`.
 
@@ -167,13 +167,13 @@ others are mostly format translation.
 These aren't disk-image formats but live in the same neighbourhood
 and may want crates eventually:
 
-- **LUKS** — Linux disk encryption. Fits as `am-block-luks` (consumes
+- **LUKS** — Linux disk encryption. Fits as `rust-block-luks` (consumes
   a `BlockRead`, emits a decrypted `BlockRead`). Needs AES-XTS.
 - **LVM2** — Linux volume management. Volume group → logical volumes
-  inside a partition. `am-block-lvm`.
-- **mdraid** — Linux software RAID. `am-block-mdraid`.
+  inside a partition. `rust-block-lvm`.
+- **mdraid** — Linux software RAID. `rust-block-mdraid`.
 - **ZFS** — its own universe. Skip; user says use OpenZFSonOSX.
-- **Btrfs / F2FS** — filesystems, not images. Belong in `am-fs-*`.
+- **Btrfs / F2FS** — filesystems, not images. Belong in `rust-fs-*`.
 
 ## When to revisit
 
@@ -184,6 +184,6 @@ Check this doc at the start of any session that mentions:
 - "Time Machine sparsebundle"
 - "Browse a Windows VM disk on a Mac"
 
-Each is a green-field crate using the same shape as `am-img-qcow2`:
+Each is a green-field crate using the same shape as `rust-img-qcow2`:
 header parser → block-mapping table → `BlockRead`/`BlockDevice` impl
 → C ABI returning `FsCoreDevice*`.

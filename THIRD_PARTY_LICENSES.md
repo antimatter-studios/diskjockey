@@ -13,20 +13,20 @@ that bundle's `Cargo.toml` pins.
 
 | Crate | License | Source |
 |---|---|---|
-| `am-fs-core` | MIT | github.com/antimatter-studios/rust-fs-core |
-| `am-fs-ext4` | MIT | github.com/antimatter-studios/rust-fs-ext4 |
-| `am-fs-ntfs` | MIT OR Apache-2.0 | github.com/antimatter-studios/rust-fs-ntfs |
-| `am-fs-xfs` | MIT | github.com/antimatter-studios/rust-fs-xfs |
-| `am-fs-btrfs` | MIT | github.com/antimatter-studios/rust-fs-btrfs |
-| `am-fs-erofs` | MIT | github.com/antimatter-studios/rust-fs-erofs |
-| `am-fs-squashfs` | MIT | github.com/antimatter-studios/rust-fs-squashfs |
+| `rust-fs-core` | MIT | github.com/antimatter-studios/rust-fs-core |
+| `rust-fs-ext4` | MIT | github.com/antimatter-studios/rust-fs-ext4 |
+| `rust-fs-ntfs` | MIT OR Apache-2.0 | github.com/antimatter-studios/rust-fs-ntfs |
+| `rust-fs-xfs` | MIT | github.com/antimatter-studios/rust-fs-xfs |
+| `rust-fs-btrfs` | MIT | github.com/antimatter-studios/rust-fs-btrfs |
+| `rust-fs-erofs` | MIT | github.com/antimatter-studios/rust-fs-erofs |
+| `rust-fs-squashfs` | MIT | github.com/antimatter-studios/rust-fs-squashfs |
 | `rust-fs-bcachefs` | MIT | github.com/antimatter-studios/rust-fs-bcachefs |
-| `am-img-qcow2` | MIT | github.com/antimatter-studios/rust-img-qcow2 |
-| `am-img-vhd` | MIT | github.com/antimatter-studios/rust-img-vhd |
-| `am-img-vhdx` | MIT | github.com/antimatter-studios/rust-img-vhdx |
-| `am-img-vmdk` | MIT | github.com/antimatter-studios/rust-img-vmdk |
-| `am-lzo1x` | MIT | github.com/antimatter-studios/rust-lzo1x |
-| `am-partitions` | MIT | github.com/antimatter-studios/rust-partitions |
+| `rust-img-qcow2` | MIT | github.com/antimatter-studios/rust-img-qcow2 |
+| `rust-img-vhd` | MIT | github.com/antimatter-studios/rust-img-vhd |
+| `rust-img-vhdx` | MIT | github.com/antimatter-studios/rust-img-vhdx |
+| `rust-img-vmdk` | MIT | github.com/antimatter-studios/rust-img-vmdk |
+| `rust-lzo1x` | MIT | github.com/antimatter-studios/rust-lzo1x |
+| `rust-disk-partitions` | MIT | github.com/antimatter-studios/rust-disk-partitions |
 
 ## Other direct components
 

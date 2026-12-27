@@ -206,8 +206,8 @@ support is per-operation, and only the tool knows.
 An earlier draft had `cat.ext4`, and the asymmetry is probably why this
 set had no write verb at all until someone noticed: `cat` has no natural
 inverse. `tee.ext4` is not a name anyone would guess, so the write side
-simply never got named — while `am-fs-ext4`, `am-fs-ntfs` and
-`am-fs-xfs` all have write paths, and `rust-ntfs` already ships `write`,
+simply never got named — while `rust-fs-ext4`, `rust-fs-ntfs` and
+`rust-fs-xfs` all have write paths, and `rust-ntfs` already ships `write`,
 `touch`, `mkdir`, `rm`, `rmdir`, `rename` and `link`.
 
 Two smaller objections point the same way. `cat` means *concatenate*,
@@ -597,21 +597,21 @@ This is the same move as the rest of the family — one definition rather
 than four copies that agree by inspection. The Linux toolset is exactly
 what four copies look like after twenty years of drift.
 
-**Where that crate is: `am-fs-core`, feature `cli`.** The plumbing every
+**Where that crate is: `rust-fs-core`, feature `cli`.** The plumbing every
 tool shares — dispatch on `argv[0]`, the `<tool> (<crate>) <version>`
 line, `<repo> doctor`, the JSON result and the `{"error", "code"}` failure
 with their exit statuses, `--json`/`--text`, and `generate
 names|man|completions` — is the module `fs_core::cli`, behind the `cli`
-cargo feature of `am-fs-core`. A repository describes its tools once, as a
+cargo feature of `rust-fs-core`. A repository describes its tools once, as a
 `cli::Family` of `cli::Tool`s, and calls `cli::main`. It turns on
-`am-fs-core/cli` only under its own `cli` feature, next to the
+`rust-fs-core/cli` only under its own `cli` feature, next to the
 `required-features` on its binary, so its static library gains nothing.
 
 **Do not copy it into a repository.** It began as `src/cli/common/`,
 copied by hand into each driver, and the copies drifted within weeks:
 one `doctor` drained a long `--version` answer while the rest stalled on
 it, one entry point aligned its help examples, and only some could write
-man pages. A fix to the plumbing is a change to `am-fs-core` and a
+man pages. A fix to the plumbing is a change to `rust-fs-core` and a
 release, then a pin bump in each repository — never an edit to a local
 copy (antimatter-studios/rust-fs-core#177).
 
@@ -924,7 +924,7 @@ formula shipping 30 binaries. (An earlier draft named them
 
 House idiom for this tap is **prebuilt per-platform tarballs from GitHub
 Releases** with sha256 (see `chore.rb`), not build-from-source. Tarballs
-are named for the crate — `am-fs-btrfs-0.8.0-darwin-arm64.tar.gz` —
+are named for the crate — `rust-fs-btrfs-0.8.0-darwin-arm64.tar.gz` —
 with the tools inside: artifact named for the source, binary named for
 the user, and no extra dot for a filename parser to trip over. Targets:
 `darwin-arm64`, `linux-x86_64` and `linux-arm64`.
@@ -997,7 +997,7 @@ The hazard that draft was guarding against is real — util-linux's `mkfs
 -t ext4` resolves `mkfs.ext4` off PATH — and it is answered by making
 the winner visible instead of hiding ours:
 
-- **`--version` names the crate** (`mkfs.ext4 (am-fs-ext4) 0.7.0`), so
+- **`--version` names the crate** (`mkfs.ext4 (rust-fs-ext4) 0.7.0`), so
   which one ran is never a guess.
 - **`<repo> doctor`** resolves every dotted name on PATH and says which
   package won, and the exact fix if it is not ours.
@@ -1102,8 +1102,8 @@ terms. `rust-ntfs` stays the Windows harness driver, unshipped.
 Neither crate can format, and that is not a wrapper away. Worth stating
 precisely, because both look far closer than they are.
 
-`am-fs-xfs` has `super_write`, `group_write`, `log_write`, `create`,
-`alloc_btree`, `inode_btree` and `dir_write`. `am-fs-btrfs` has
+`rust-fs-xfs` has `super_write`, `group_write`, `log_write`, `create`,
+`alloc_btree`, `inode_btree` and `dir_write`. `rust-fs-btrfs` has
 `super_write`, `tree_write`, `extent_write`, `commit` and `transaction`.
 Read as a file list, that is most of a formatter.
 
@@ -1120,8 +1120,8 @@ buildable from nothing. That is the first of roughly six pieces, not
 the last.
 
 Confirming it from the other direction: neither crate has a
-`format_filesystem` or `build_image` entry point. `am-fs-ext4`,
-`am-fs-ntfs` and `am-fs-erofs` each do, and their `mkfs.*` binaries are
+`format_filesystem` or `build_image` entry point. `rust-fs-ext4`,
+`rust-fs-ntfs` and `rust-fs-erofs` each do, and their `mkfs.*` binaries are
 thin wrappers around exactly that one function.
 
 **So: defer.** The ordering note below is the second reason rather than
