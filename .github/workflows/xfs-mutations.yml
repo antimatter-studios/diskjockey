@@ -92,7 +92,7 @@ jobs:
             https://github.com/antimatter-studios/fs-linux-test-harness.git ../fs-linux-test-harness
 
       - name: Install the harness's virtiofsd
-        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@813ef296f2ff6e27dc9ae0c6cb029b6d39af0ea7 # v0.16.1
+        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@8d3516c56dcc64d1de722b640737fa684702263c # v0.17.0
 
       - name: Set up KVM and QEMU
         timeout-minutes: 10
@@ -225,7 +225,7 @@ jobs:
             https://github.com/antimatter-studios/fs-linux-test-harness.git ../fs-linux-test-harness
 
       - name: Install the harness's virtiofsd
-        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@813ef296f2ff6e27dc9ae0c6cb029b6d39af0ea7 # v0.16.1
+        uses: antimatter-studios/fs-linux-test-harness/.github/actions/install-virtiofsd@8d3516c56dcc64d1de722b640737fa684702263c # v0.17.0
 
       - name: Set up KVM and QEMU
         timeout-minutes: 10
