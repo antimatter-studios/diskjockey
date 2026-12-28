@@ -194,6 +194,24 @@ else
     fail "fs-linux-test-harness.toml names no setup script that exists (got '${setup:-nothing}')"
 fi
 
+# THE LINUX GUEST PROOF IS DEBIAN 13 (#612): Debian 12's erofs-utils 1.5
+# rejects mkfs.erofs -b4096 and its glibc 2.36 cannot run the linux-arm64
+# release archives, which need GLIBC 2.39. The owner chose the Debian 13
+# guest; a config that silently boots Debian 12 again would let the proof
+# regress without failing anything.
+guest_of() {
+    awk -F'"' '/^\[vm\]/ { vm = 1; next } /^\[/ { vm = 0 }
+        vm && /^guest = "/ { print $2 }' "$1"
+}
+guest="$(guest_of "$REPO/fs-linux-test-harness.toml")"
+[ "$guest" = debian-13 ] \
+    && ok "fs-linux-test-harness.toml selects the Debian 13 guest" \
+    || fail "fs-linux-test-harness.toml selects guest '${guest:-nothing}', not debian-13"
+sed 's|^guest = "debian-13"|guest = "debian-12"|' "$REPO/fs-linux-test-harness.toml" > "$sandbox/debian-12.toml"
+[ "$(guest_of "$sandbox/debian-12.toml")" = debian-12 ] \
+    && ok "control: a config naming the Debian 12 guest is read back as debian-12" \
+    || fail "control: a config naming the Debian 12 guest was not read back as debian-12"
+
 # --------------------------------------------- 4: the native half's sources
 expect_clean "the native half compiles every XFS source but XfsFileSystem.swift" "$(sources_problems "$NATIVE")"
 sed 's| DiskJockeyXFS/XfsCheck.swift||' "$NATIVE" > "$sandbox/native.sh"
