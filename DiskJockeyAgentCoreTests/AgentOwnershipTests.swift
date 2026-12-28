@@ -76,6 +76,70 @@ private func refused<T>(_ result: Result<T, String>) -> Bool {
         let resolved = try AgentAuthority.attachableImage(link.path, proof: fd).get()
         #expect(resolved == AgentAuthority.canonical(image.path))
     }
+
+    @Test func aRelativePathIsRefusedEvenWithAValidProof() throws {
+        let (dir, cleanup) = scratchDirectory(); defer { cleanup() }
+        let image = makeImage(in: dir)
+        let fd = open(image.path, O_RDONLY); defer { close(fd) }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let cwdParts = cwd.pathComponents.filter { $0 != "/" }
+        let targetParts = image.pathComponents.filter { $0 != "/" }
+        let common = zip(cwdParts, targetParts).prefix { $0.0 == $0.1 }.count
+        let up = Array(repeating: "..", count: cwdParts.count - common)
+        let down = Array(targetParts.dropFirst(common))
+        let relative = (up + down).joined(separator: "/")
+        #expect(!relative.hasPrefix("/"))
+        #expect(refused(AgentAuthority.attachableImage(relative, proof: fd)),
+                "a relative path was accepted as an attachable image")
+    }
+
+    @Test func aPathContainingNulIsRefused() {
+        let (dir, cleanup) = scratchDirectory(); defer { cleanup() }
+        let image = makeImage(in: dir)
+        let fd = open(image.path, O_RDONLY); defer { close(fd) }
+        #expect(refused(AgentAuthority.attachableImage(image.path + "\0.img", proof: fd)))
+    }
+
+    @Test func aProbePathIsSeparatedFromOptions() {
+        #expect(AgentAuthority.blkProbeArguments(for: "-option") == ["--", "-option"])
+        #expect(AgentAuthority.blkProbeArguments(for: "/tmp/disk.img") == ["--", "/tmp/disk.img"])
+    }
+
+    @Test func theResolvedImageIsAcceptedBeforeASwap() throws {
+        let (dir, cleanup) = scratchDirectory(); defer { cleanup() }
+        let image = makeImage(in: dir)
+        let fd = open(image.path, O_RDONLY); defer { close(fd) }
+        let resolved = try AgentAuthority.attachableImage(image.path, proof: fd).get()
+        #expect(!refused(AgentAuthority.revalidateAttachableImage(
+            image.path, resolved: resolved, proof: fd)))
+    }
+
+    @Test func aSymlinkSwappedAfterAuthorizationIsRefused() throws {
+        let (dir, cleanup) = scratchDirectory(); defer { cleanup() }
+        let first = makeImage(in: dir, named: "first.img")
+        let second = makeImage(in: dir, named: "second.img")
+        let link = dir.appendingPathComponent("link.img")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: first)
+        let fd = open(first.path, O_RDONLY); defer { close(fd) }
+        let resolved = try AgentAuthority.attachableImage(link.path, proof: fd).get()
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: second)
+        #expect(refused(AgentAuthority.revalidateAttachableImage(
+            link.path, resolved: resolved, proof: fd)),
+            "a symlink swapped after authorization was attached anyway")
+    }
+
+    @Test func aReplacedFileAfterAuthorizationIsRefused() throws {
+        let (dir, cleanup) = scratchDirectory(); defer { cleanup() }
+        let image = makeImage(in: dir)
+        let fd = open(image.path, O_RDONLY); defer { close(fd) }
+        let resolved = try AgentAuthority.attachableImage(image.path, proof: fd).get()
+        try FileManager.default.removeItem(at: image)
+        _ = makeImage(in: dir)
+        #expect(refused(AgentAuthority.revalidateAttachableImage(
+            image.path, resolved: resolved, proof: fd)),
+            "a file replaced after authorization was attached anyway")
+    }
 }
 
 // MARK: - detach
@@ -116,5 +180,23 @@ private func refused<T>(_ result: Result<T, String>) -> Bool {
 
     @Test func anEmptyLedgerRefusesEverything() {
         #expect(refused(AttachLedger().authorizeDetach("/dev/disk5", attached: [ours])))
+    }
+
+    @Test func aRecordedImageIsAuthorizedForStaleDetach() throws {
+        let parent = try ledger().authorizeStaleDetach(imagePath: ours.imagePath, attached: [ours]).get()
+        #expect(parent == "/dev/disk5")
+    }
+
+    @Test func anUnrecordedImageAtTheSamePathIsNotDetached() {
+        let live = AttachedImage(imagePath: "/Users/u/ours.img", devices: ["/dev/disk5", "/dev/disk5s1"])
+        #expect(refused(AttachLedger().authorizeStaleDetach(
+            imagePath: live.imagePath, attached: [live])),
+            "an unrecorded image at the same path was force-detached")
+    }
+
+    @Test func aRecordedPathWithDifferentDevicesIsNotDetached() {
+        let live = AttachedImage(imagePath: "/Users/u/ours.img", devices: ["/dev/disk6", "/dev/disk6s1"])
+        #expect(refused(ledger().authorizeStaleDetach(imagePath: live.imagePath, attached: [live])),
+                "a reused path with different devices was force-detached")
     }
 }
