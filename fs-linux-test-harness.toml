@@ -1,9 +1,17 @@
-# fs-linux-test-harness: the disposable Debian VM the Linux half of the XFS
-# FSKit mutation oracle runs in (diskjockey#355). xfsprogs' own mkfs.xfs
-# makes the image there, and xfs_repair, xfs_logprint, xfs_db and the
-# guest's kernel judge what the FSKit volume wrote to it. One guest, one
-# version of each tool, on a developer's Mac and on CI's KVM runner alike:
-# nothing is installed on, or read from, the host.
+# fs-linux-test-harness: the disposable Debian 13 VM the Linux half of the XFS
+# FSKit mutation oracle runs in (diskjockey#355), and the Linux guest proof of
+# the scripts tier and CLI pipe (#612). xfsprogs' own mkfs.xfs makes the image
+# there, and xfs_repair, xfs_logprint, xfs_db and the guest's kernel judge what
+# the FSKit volume wrote to it. One guest release on Linux, with one version of
+# each tool on a developer's Linux host and CI's KVM runner alike: nothing is
+# installed on, or read from, the host. On macOS the harness boots its own
+# Debian 12 guest, the only base it supports there.
+#
+# Debian 12 cannot be the Linux guest proof: its erofs-utils 1.5 rejects
+# `mkfs.erofs -b4096` and its glibc 2.36 cannot run the linux-arm64 release
+# archives, which need GLIBC_2.39. Debian 13 accepts the erofs flag and its
+# glibc 2.41 runs those archives. The owner chose Debian 13 for that proof on
+# 2026-12-28 (#612).
 #
 # The harness is a sibling checkout (../fs-linux-test-harness) at the tag
 # SIBLING_PINS.txt names. scripts/xfs-mutations-vm.sh drives it.
@@ -16,6 +24,8 @@ name = "diskjockey"
 script = "scripts/oracles/vm-setup.sh"
 
 [vm]
+# The harness's Debian 13 guest (kernel 6.12, xfsprogs 6.13) on Linux.
+guest = "debian-13"
 # A 400 MiB image, loop-mounted once per run.
 memory = "2G"
 cpus = 2

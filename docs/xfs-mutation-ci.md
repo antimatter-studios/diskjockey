@@ -7,8 +7,10 @@ runs on matching changes to `main`, daily, and on manual dispatch.
 Three jobs pass the same image between runners:
 
 1. **XFS mutations (Linux image)** boots the pinned `fs-linux-test-harness`
-   guest under KVM on an x86_64 Ubuntu runner. The guest's `mkfs.xfs` creates
-   a 400 MiB image, and the Linux kernel populates the mutation fixtures.
+   Debian 13 guest (`[vm] guest = "debian-13"` in
+   `fs-linux-test-harness.toml`, kernel 6.12 and xfsprogs 6.13) under KVM on
+   an x86_64 Ubuntu runner. The guest's `mkfs.xfs` creates a 400 MiB image,
+   and the Linux kernel populates the mutation fixtures.
 2. **XFS mutations (macOS FSKit volume)** builds the locked XFS Rust bundle
    and runs `scripts/test-xfs-mutations.sh` on `macos-26`. The executable
    compiles the production `XfsVolume`, `XfsDriver`, mount policy and block
@@ -52,3 +54,11 @@ scripts/xfs-mutations-vm.sh verify tmp/xfs-mutations
 ```
 
 Each VM wrapper stops its guest on exit, including failure.
+
+The same Debian 13 guest is the Linux guest proof for
+`scripts/tests/cli-capability-matrix.sh` and `chore test:cli-pipe` on an
+aarch64 Linux host (#612): Debian 12's erofs-utils 1.5 rejects
+`mkfs.erofs -b4096` and its glibc 2.36 cannot execute the linux-arm64 release
+archives, which require GLIBC 2.39. Run it on a Linux host under KVM, or under
+TCG with `FLTH_ACCELERATOR=tcg FLTH_GUEST_ARCH=aarch64`. On a macOS host the
+harness boots its own Debian 12 guest, the only base it supports there.
