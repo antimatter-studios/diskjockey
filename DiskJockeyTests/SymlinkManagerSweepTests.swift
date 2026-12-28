@@ -7,6 +7,7 @@ import Foundation
 import Testing
 @testable import DiskJockey
 
+@MainActor
 @Suite("Symlink manager sweep")
 struct SymlinkManagerSweepTests {
 
