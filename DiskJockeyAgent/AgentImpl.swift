@@ -39,43 +39,71 @@ final class AgentImpl: NSObject, DJAgentProtocol {
     /// a later detach can be checked against it.
     func attachImage(atPath incoming: String, proof: FileHandle,
                      reply: @escaping ([String]?, String?) -> Void) {
+        defer { try? proof.close() }
         let path: String
-        let checked = AgentAuthority.attachableImage(incoming, proof: proof.fileDescriptor)
-        try? proof.close()
-        switch checked {
+        switch AgentAuthority.attachableImage(incoming, proof: proof.fileDescriptor) {
         case .success(let resolved): path = resolved
         case .failure(let why):
             reply(nil, why)
             return
         }
+        if case .failure(let why) = AgentAuthority.revalidateAttachableImage(
+            incoming, resolved: path, proof: proof.fileDescriptor) {
+            reply(nil, why)
+            return
+        }
         switch Self.hdiutilAttach(path: path) {
         case .success(let slices):
-            ledger.update { $0.recordAttach(imagePath: path, devices: slices) }
-            reply(slices, nil)
+            finishAttachVerified(incoming: incoming, path: path, proof: proof,
+                                 slices: slices, reply: reply)
             return
         case .failure(let err):
             // Image may already be attached from a previous failed mount attempt.
-            // Detach it first to ensure a clean state, then re-attach fresh.
-            // Reusing the stale block device (without detach) risks DA having
+            // Only clear a copy this agent's ledger records as its own, and
+            // only after a fresh hdiutil query agrees; anything else at the
+            // same path belongs to somebody else.
+            // Reusing a stale block device (without detach) risks DA having
             // blacklisted it from the prior failed mount attempt.
-            guard let staleDevs = Self.alreadyAttachedDevices(forImagePath: path),
-                  let parent = staleDevs.first(where: {
-                      $0.range(of: #"^/dev/disk\d+$"#, options: .regularExpression) != nil
-                  }) else {
+            guard Self.detachStaleImageIfOurs(forImagePath: path, ledger: ledger) else {
                 reply(nil, err)
                 return
             }
-            Self.hdiutilDetach(parent)
         }
 
-        // Re-attach after detaching the stale image.
+        // Re-attach after detaching our stale image.
+        if case .failure(let why) = AgentAuthority.revalidateAttachableImage(
+            incoming, resolved: path, proof: proof.fileDescriptor) {
+            reply(nil, why)
+            return
+        }
         switch Self.hdiutilAttach(path: path) {
         case .success(let slices):
-            ledger.update { $0.recordAttach(imagePath: path, devices: slices) }
-            reply(slices, nil)
+            finishAttachVerified(incoming: incoming, path: path, proof: proof,
+                                 slices: slices, reply: reply)
         case .failure(let err):
             reply(nil, "hdiutil attach (retry) \(err)")
         }
+    }
+
+    /// Record and return an attach only if the path still resolves to the
+    /// file the caller proved it could read after hdiutil attached it. If
+    /// the file changed during the attach, detach what was just produced and
+    /// refuse the request.
+    private func finishAttachVerified(incoming: String, path: String, proof: FileHandle,
+                                      slices: [String],
+                                      reply: @escaping ([String]?, String?) -> Void) {
+        if case .failure(let why) = AgentAuthority.revalidateAttachableImage(
+            incoming, resolved: path, proof: proof.fileDescriptor) {
+            ledger.update { $0.recordAttach(imagePath: path, devices: slices) }
+            if let parent = slices.compactMap({ AgentAuthority.wholeDisk(of: $0) }).first {
+                Self.hdiutilDetach(parent)
+                ledger.update { $0.forget(device: parent) }
+            }
+            reply(nil, why)
+            return
+        }
+        ledger.update { $0.recordAttach(imagePath: path, devices: slices) }
+        reply(slices, nil)
     }
 
     // Runs `hdiutil attach -nomount -plist <path>` and returns the dev-entry
@@ -99,13 +127,29 @@ final class AgentImpl: NSObject, DJAgentProtocol {
         return .success(devices)
     }
 
-    /// Query `hdiutil info -plist` and return the dev-entry list for the
-    /// given image path if it is already attached, or nil if not found.
-    private static func alreadyAttachedDevices(forImagePath path: String) -> [String]? {
-        guard let images = attachedImages(),
-              let image = images.first(where: { $0.isImage(at: path) }),
-              !image.devices.isEmpty else { return nil }
-        return image.devices
+    /// Clear a stale attachment at `path` only when the ledger records this
+    /// agent as its attacher and a fresh `hdiutil info` query still shows
+    /// the same image and devices. Never force-detach an unrecorded image.
+    private static func detachStaleImageIfOurs(forImagePath path: String,
+                                               ledger: AttachLedgerFile) -> Bool {
+        func authorizedParent(from current: [AttachedImage]) -> String? {
+            ledger.update { ledger -> String? in
+                ledger.prune(attached: current)
+                if case .success(let parent) = ledger.authorizeStaleDetach(
+                    imagePath: path, attached: current) {
+                    return parent
+                }
+                return nil
+            }
+        }
+        guard let current = attachedImages(),
+              let parent = authorizedParent(from: current) else { return false }
+        // Re-query hdiutil immediately before detaching: the image could
+        // have been detached, replaced, or reused since the first query.
+        guard let fresh = attachedImages(),
+              authorizedParent(from: fresh) == parent else { return false }
+        hdiutilDetach(parent)
+        return true
     }
 
     /// Fire-and-forget hdiutil detach. Used to clear stale orphan attachments
@@ -178,15 +222,28 @@ final class AgentImpl: NSObject, DJAgentProtocol {
         }
     }
 
-    func probeImage(atPath path: String,
+    func probeImage(atPath incoming: String, proof: FileHandle,
                     reply: @escaping (String?, String?) -> Void) {
+        defer { try? proof.close() }
+        let path: String
+        switch AgentAuthority.attachableImage(incoming, proof: proof.fileDescriptor) {
+        case .success(let resolved): path = resolved
+        case .failure(let why):
+            reply(nil, why)
+            return
+        }
+        if case .failure(let why) = AgentAuthority.revalidateAttachableImage(
+            incoming, resolved: path, proof: proof.fileDescriptor) {
+            reply(nil, why)
+            return
+        }
         guard let probeURL = Self.locateBlkProbe() else {
             reply(nil, "blk.probe binary not found in bundle Resources or project lib/")
             return
         }
         let proc = Process()
         proc.executableURL = probeURL
-        proc.arguments = [path]
+        proc.arguments = AgentAuthority.blkProbeArguments(for: path)
         // blk.probe emits a JSON description of a whole disk, which is
         // past the ~64 KiB a pipe holds for anything with many
         // partitions. Waiting before reading is the deadlock.

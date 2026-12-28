@@ -15,6 +15,8 @@ import Foundation
     /// Refused for any device this agent did not attach.
     func detachDevice(_ bsdName: String,
                       reply: @escaping (_ success: Bool, _ error: String?) -> Void)
-    func probeImage(atPath path: String,
+    /// `proof` is the image, opened for reading by the caller: the agent
+    /// probes only a file the caller could read itself.
+    func probeImage(atPath path: String, proof: FileHandle,
                     reply: @escaping (_ json: String?, _ error: String?) -> Void)
 }
