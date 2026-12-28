@@ -454,6 +454,51 @@ struct GPTOverflowTests {
     }
 }
 
+// MARK: - GPT entry-array size bounds
+
+/// A GPT header's NumberOfPartitionEntries and SizeOfPartitionEntry are
+/// unvalidated on-disk UInt32 values. A crafted header must not turn a probe
+/// into a multi-gigabyte allocation; oversized entry sizes are rejected.
+struct GPTEntryBoundsTests {
+
+    private func gptImage(entryCount: UInt32, entrySize: UInt32) -> Data {
+        var d = Data(count: 64 * 512)
+        func le(_ v: UInt64, _ n: Int, at off: Int) {
+            for k in 0..<n { d[off + k] = UInt8((v >> (8 * UInt64(k))) & 0xFF) }
+        }
+        let h = 512
+        d.replaceSubrange(h..<(h + 8), with: Array("EFI PART".utf8))
+        le(2, 8, at: h + 72)                 // entry table at LBA 2 (byte 1024)
+        le(UInt64(entryCount), 4, at: h + 80)
+        le(UInt64(entrySize), 4, at: h + 84)
+        let e = 1024
+        d[e] = 0xAB                           // non-zero type GUID
+        le(34, 8, at: e + 32)                 // first LBA
+        le(40, 8, at: e + 40)                 // inclusive last LBA
+        return d
+    }
+
+    private func probe(_ d: Data) throws -> DiskProbeResult? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dj-gpt-bounds-\(UUID().uuidString).img")
+        try d.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return SwiftPartitionProbe.probe(at: url)
+    }
+
+    @Test func hugeEntrySizeIsRejectedGracefully() throws {
+        let r = try probe(gptImage(entryCount: 1, entrySize: 0xFFFF_FFFF))
+        #expect(r?.table == "gpt")
+        #expect(r?.partitions.isEmpty == true)
+    }
+
+    @Test func manyOversizedEntriesAreRejectedGracefully() throws {
+        let r = try probe(gptImage(entryCount: 256, entrySize: 0xFFFF_FFFF))
+        #expect(r?.table == "gpt")
+        #expect(r?.partitions.isEmpty == true)
+    }
+}
+
 // MARK: - The single-image attach path
 
 /// `FSKitAttachController.detectFSType` names a raw bcachefs image, so a
