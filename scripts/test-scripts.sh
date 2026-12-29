@@ -89,6 +89,11 @@
 # The latest-pins guard makes 100 files, 99 counted on main (2026-12-24),
 # and the floor follows the count.
 # The agent image authority guard raises it to 101 files.
+# The CLI capability publication guards (#617) add two files and the matrix
+# checks, making 105 files; CI run 52577712120 (2026-12-29) printed 1,597
+# lines / 84,111 bytes with every check passed, exit 65 only for the budget,
+# so the floor follows the 105-file glob and the budget note in chores.yml
+# rises a quarter over that measurement.
 #
 # `rc`, not `status`: `status` is READ-ONLY in zsh, so a loop written with it
 # works under bash and dies with "read-only variable" anywhere else.
@@ -98,7 +103,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
-FLOOR=101
+FLOOR=105
 
 # The raw loop, whose whole output is the tier's log. Failure lines carry a
 # TIER-FAIL prefix so the quiet verdict below can name them without a tail.
@@ -132,7 +137,7 @@ if [ "${1:-}" = "--run-all" ]; then
 fi
 
 rc=0
-scripts/quiet-run.sh "$@" scripts 1580 82200 -- bash scripts/test-scripts.sh --run-all || rc=$?
+scripts/quiet-run.sh "$@" scripts 2000 105200 -- bash scripts/test-scripts.sh --run-all || rc=$?
 log="${QUIET_LOG_DIR:-$ROOT/tmp/logs}/scripts.log"
 grep -E '^ran [0-9]+ script test' "$log" 2>/dev/null | tail -1
 grep -E '^TIER-FAIL' "$log" 2>/dev/null | sed 's/^TIER-FAIL //' | head -40

@@ -23,7 +23,7 @@ chore_min_version: 0.6.0
 # is about a quarter over the measurement, and each row says what it is:
 #
 #   tier      lines    bytes   measured (lines / bytes)     headroom   floor
-#   scripts    1580    82200   1,265 / 65,747 (92 files)    25% / 25%  101 files
+#   scripts    2000   105200   1,597 / 84,111 (105 files)   25% / 25%  105 files
 #   library    4510   350000   3,548 / 274,815              27% / 27%  720 cases
 #   app        5200   950000   4,119 / 750,848 (raw)        26% / 27%  90 cases
 #   cli-pipe    270    16200   213 / 12,909 (Linux)         27% / 25%  25 macOS, 37 Linux
@@ -101,6 +101,11 @@ chore_min_version: 0.6.0
 # budget.
 # The agent image authority guard (#689) raises the floor to 101, the files
 # the glob matches, within the same budget.
+# The CLI capability publication guards (#617) raise the floor to 105, the
+# files the glob matches; measured on CI run 52577712120 (2026-12-29), which
+# printed 1,597 lines / 84,111 bytes for 105 files, every check passed, exit
+# 65 only for the budget. The row rises to 2,000 / 105,200, a quarter over
+# that measurement.
 #
 # cli-pipe is not a fourth tier: it installs other repositories' releases and
 # runs in its own scheduled workflow, not in `chore test` (#292). Its row is
