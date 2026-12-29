@@ -79,7 +79,7 @@ public final class OAuthCoordinator {
 
         let pkce = PKCE()
         let state = UUID().uuidString
-        let listener = OAuthLoopbackListener()
+        let listener = OAuthLoopbackListener(expectedState: state)
         let started: (port: UInt16, callback: Task<OAuthCallback, Error>)
         do {
             started = try await listener.start()
@@ -173,7 +173,7 @@ public final class OAuthCoordinator {
 
         let pkce = PKCE()
         let state = UUID().uuidString
-        let listener = OAuthLoopbackListener()
+        let listener = OAuthLoopbackListener(expectedState: state)
         let started: (port: UInt16, callback: Task<OAuthCallback, Error>)
         do {
             started = try await listener.start()
@@ -261,7 +261,7 @@ public final class OAuthCoordinator {
 
         let pkce = PKCE()
         let state = UUID().uuidString
-        let listener = OAuthLoopbackListener()
+        let listener = OAuthLoopbackListener(expectedState: state)
         let started: (port: UInt16, callback: Task<OAuthCallback, Error>)
         do {
             started = try await listener.start()

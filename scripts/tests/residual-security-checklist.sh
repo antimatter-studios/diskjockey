@@ -73,6 +73,21 @@ else
     fail "EXT4 startFormat runs unlocked or does not clamp the 16-byte label"
 fi
 
+# 4. The OAuth loopback listener survives speculative/probe connections and
+#    wrong-state callbacks instead of latching the first TCP connection.
+LISTENER="$REPO/DiskJockeyApplication/Services/OAuth/OAuthLoopbackListener.swift"
+COORDINATOR="$REPO/DiskJockeyApplication/Services/OAuth/OAuthCoordinator.swift"
+if grep -q 'private let expectedState: String?' "$LISTENER" \
+    && grep -q 'params\["state"\] == expectedState' "$LISTENER" \
+    && grep -q 'private var connections: \[NWConnection\]' "$LISTENER" \
+    && grep -q 'respondAndDiscard' "$LISTENER" \
+    && ! grep -q 'if connection != nil' "$LISTENER" \
+    && [ "$(grep -c 'OAuthLoopbackListener(expectedState: state)' "$COORDINATOR")" -eq 3 ]; then
+    ok "OAuth loopback ignores probes and wrong-state callbacks until the matching redirect"
+else
+    fail "OAuth loopback can be aborted by the first local connection or a wrong-state callback"
+fi
+
 if [ "$fails" -gt 0 ]; then
     echo "residual-security-checklist: $fails check(s) failed" >&2
     exit 1
