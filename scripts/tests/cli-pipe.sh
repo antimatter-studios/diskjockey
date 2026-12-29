@@ -11,7 +11,9 @@
 #      budget chores.yml's table records, and the workflow runs it on a
 #      schedule and on dispatch, keeps tmp/logs/ whatever the result, and is
 #      declared advisory — never required, since it tests other repositories'
-#      releases;
+#      releases; a third leg proves it and the capability-matrix guard on
+#      GitHub's ubuntu-24.04-arm runner inside a Debian 13 (trixie) arm64
+#      container (owner decision 2026-12-29, #612);
 #   2. a run with the tools missing FAILS, before any leg, naming every one of
 #      ours with its release, and a brew install line only where the design
 #      document says a formula exists (#571): nothing skips;
@@ -120,12 +122,11 @@ if out="$(ruby -ryaml -e '
     bad << "no workflow_dispatch" unless on.key?("workflow_dispatch")
     jobs = (d["jobs"] || {}).values.select { |j| (j["steps"] || []).any? { |s| s["run"].to_s.include?("scripts/cli-pipe.sh") } }
     { "macos" => "CLI pipe", "ubuntu" => "CLI pipe (Linux)" }.each do |os, name|
-      job = jobs.find { |j| j["runs-on"].to_s.start_with?(os) }
+      job = jobs.find { |j| j["name"] == name }
       if job.nil?
-        bad << "no #{os} job runs scripts/cli-pipe.sh"
+        bad << "no #{os} job named #{name} runs scripts/cli-pipe.sh"
         next
       end
-      bad << "the #{os} job is named #{job["name"].inspect}, not #{name}" unless job["name"] == name
       bad << "no timeout-minutes on the #{os} job" unless job["timeout-minutes"]
       bad << "the #{os} job does not upload tmp/logs/ with if: always()" unless (job["steps"] || []).any? { |s|
         s["uses"].to_s.include?("actions/upload-artifact") &&
@@ -137,12 +138,33 @@ if out="$(ruby -ryaml -e '
           bad << "the Linux job does not install #{pkg}" unless runs =~ /apt-get install[^\n]*\b#{Regexp.escape(pkg)}\b/ }
       end
     end
+    arm = (d["jobs"] || {})["cli-pipe-debian-13-arm64"]
+    if arm.nil?
+      bad << "no cli-pipe-debian-13-arm64 job runs the Debian 13 aarch64 proof"
+    else
+      bad << "the Debian 13 arm64 job is named #{arm["name"].inspect}, not CLI pipe (Debian 13 arm64)" unless arm["name"] == "CLI pipe (Debian 13 arm64)"
+      bad << "the Debian 13 arm64 job runs on #{arm["runs-on"].inspect}, not ubuntu-24.04-arm" unless arm["runs-on"].to_s == "ubuntu-24.04-arm"
+      bad << "no timeout-minutes on the Debian 13 arm64 job" unless arm["timeout-minutes"]
+      img = arm["container"].is_a?(Hash) ? arm["container"]["image"].to_s : arm["container"].to_s
+      bad << "the Debian 13 arm64 job does not use a Debian 13 container: #{img.inspect}" unless img == "debian:trixie"
+      runs = (arm["steps"] || []).map { |s| s["run"].to_s }.join("\n")
+      bad << "the Debian 13 arm64 job does not assert Debian 13 aarch64" unless runs.include?("VERSION_ID") && runs.include?("aarch64")
+      %w[xfsprogs btrfs-progs ntfs-3g e2fsprogs erofs-utils jq].each do |pkg|
+        bad << "the Debian 13 arm64 job does not install #{pkg}" unless runs =~ /apt-get install[^\n]*\b#{Regexp.escape(pkg)}\b/
+      end
+      bad << "the Debian 13 arm64 job does not run scripts/tests/cli-capability-matrix.sh" unless runs.include?("scripts/tests/cli-capability-matrix.sh")
+      bad << "the Debian 13 arm64 job does not run scripts/cli-pipe.sh" unless runs.include?("scripts/cli-pipe.sh")
+      bad << "the Debian 13 arm64 job does not upload tmp/logs/ with if: always()" unless (arm["steps"] || []).any? { |s|
+        s["uses"].to_s.include?("actions/upload-artifact") &&
+          s["if"].to_s.gsub(/\s/, "") =~ /\A(\$\{\{)?always\(\)(\}\})?\z/ &&
+          s.fetch("with", {})["path"].to_s.lines.map(&:strip).include?("tmp/logs/") }
+    end
     names = jobs.map { |j| j["name"] }
     bad << "two jobs share a name: #{names.inspect}" unless names.uniq.size == names.size
     puts bad.join("; ")
     exit(bad.empty? ? 0 : 1)
 ' "$WORKFLOW" 2>&1)"; then
-    ok "the workflow runs it on macOS and on Linux, on a schedule and on dispatch, bounded, keeping tmp/logs/"
+    ok "the workflow runs it on macOS, Linux and Debian 13 arm64, on a schedule and on dispatch, bounded, keeping tmp/logs/"
 else
     fail "cli-pipe.yml: ${out:-could not be read}"
 fi
@@ -155,7 +177,7 @@ else fail "chores.yml's cli-pipe row says '${row:-nothing}' where the script enf
 
 required="$(git config -f "$REPO/.github-guard" --get-all checks.required 2>/dev/null)"
 advisory="$(git config -f "$REPO/.github-guard" --get-all checks.advisory 2>/dev/null)"
-for name in 'CLI pipe' 'CLI pipe (Linux)'; do
+for name in 'CLI pipe' 'CLI pipe (Linux)' 'CLI pipe (Debian 13 arm64)'; do
     if printf '%s\n' "$required" | grep -qxF "$name"; then
         fail "$name is a required check, but it tests other repositories' releases"
     elif printf '%s\n' "$advisory" | grep -qxF "$name"; then
