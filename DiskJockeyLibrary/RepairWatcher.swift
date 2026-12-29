@@ -221,7 +221,7 @@ public final class RepairWatcher: @unchecked Sendable {
 
         let request: RepairRequest
         do {
-            let data = try Data(contentsOf: processingFileURL)
+            let data = try Self.readRegularRequestFile(at: processingFileURL)
             let decoder = JSONDecoder()
             // Match the host's encoder (ISO 8601 dates). Without this,
             // decode fails with "data couldn't be read because it
@@ -263,6 +263,44 @@ public final class RepairWatcher: @unchecked Sendable {
         log.info("RepairWatcher: repair finished for id=\(request.id) bsd=\(request.bsd) success=\(result.success) repaired=\(result.repairedCount.map { "\($0)" } ?? "-")",
                  scope: logScope)
         writeResult(result, for: request.id)
+    }
+
+    /// Read a request file without following a symbolic link planted in the
+    /// shared App Group container. `O_NOFOLLOW` refuses a final-component
+    /// symlink at open time and the fstat check keeps devices, FIFOs and
+    /// directories out (the S_ISREG test). A missing or non-regular file
+    /// throws, so the decode-failure path reports a result instead of
+    /// reading an attacker-chosen target.
+    private static func readRegularRequestFile(at url: URL) throws -> Data {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard (info.st_mode & S_IFMT) == S_IFREG else {
+            throw POSIXError(.EINVAL)
+        }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { raw in
+                read(fd, raw.baseAddress, raw.count)
+            }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            if count == 0 { break }
+            data.append(contentsOf: buffer[0..<count])
+            if data.count > 1 << 20 {
+                throw POSIXError(.EFBIG)
+            }
+        }
+        return data
     }
 
     /// Write the result file. Atomic so the host's watcher never

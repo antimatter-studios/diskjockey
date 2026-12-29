@@ -1,10 +1,11 @@
 import Foundation
 
 /// Also spelled in `DiskJockeyApplication/Services/DJAgentClient.swift`
-/// as `teamID`. Two copies, because this agent is not an Xcode target
-/// and shares no compilation unit with the app — if one is ever changed
-/// without the other, the app and its helper stop being able to talk
-/// and neither says why. Change both.
+/// as `teamID`. Two copies, because the agent shares no compilation unit
+/// with the app — if one is ever changed without the other, the app and
+/// its helper stop being able to talk and neither says why. The agent's
+/// bundle identifier is likewise pinned on the app side and set by this
+/// target's `PRODUCT_BUNDLE_IDENTIFIER`. Change both together.
 private let kTeamID = "43UMKXZ8P4"
 
 final class AgentDelegate: NSObject, NSXPCListenerDelegate {

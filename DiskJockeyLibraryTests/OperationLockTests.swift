@@ -233,6 +233,42 @@ struct OperationLockMountTimeCheckTests {
         #expect(lock.tryAcquire(.repair) == .quickCheck)
         #expect(lock.tryAcquire(.verify) == .quickCheck)
     }
+
+    /// A format writes the whole device, so it must hold the same lock as
+    /// fsck and refuse concurrent maintenance in both directions
+    /// (diskjockey#697).
+    @Test func formatHoldsTheMaintenanceLock() {
+        let lock = OperationLock()
+        #expect(lock.tryAcquire(.format) == nil)
+        #expect(lock.current == .format)
+        #expect(lock.tryAcquire(.verify) == .format)
+        #expect(lock.tryAcquire(.repair) == .format)
+        #expect(lock.tryAcquire(.format) == .format)
+        #expect(FsckOperation.format.quiescesVolume)
+        #expect(FsckOperation.format.displayName == "format")
+
+        let other = OperationLock()
+        #expect(other.tryAcquire(.verify) == nil)
+        #expect(other.tryAcquire(.format) == .verify)
+    }
+}
+
+@Suite("FilesystemFormatLabel")
+struct FilesystemFormatLabelTests {
+    @Test func shortLabelsPassThrough() {
+        #expect(FilesystemFormatLabel.clamped("data") == "data")
+        #expect(FilesystemFormatLabel.clamped("") == "")
+    }
+
+    @Test func labelsAreTruncatedToSixteenUTF8Bytes() {
+        #expect(FilesystemFormatLabel.clamped(String(repeating: "a", count: 25)) == String(repeating: "a", count: 16))
+        #expect(FilesystemFormatLabel.clamped(String(repeating: "é", count: 10)) == String(repeating: "é", count: 8))
+        #expect(FilesystemFormatLabel.clamped(String(repeating: "😀", count: 5)) == String(repeating: "😀", count: 4))
+        // A multi-byte scalar straddling the boundary is dropped whole.
+        let mixed = String(repeating: "a", count: 15) + "é"
+        #expect(FilesystemFormatLabel.clamped(mixed) == String(repeating: "a", count: 15))
+        #expect(FilesystemFormatLabel.clamped(mixed).utf8.count <= 16)
+    }
 }
 
 @Suite("FsckOperation")

@@ -211,6 +211,46 @@ final class RepairWatcherTests: XCTestCase {
                       "expected no result file when filename has no UUID")
     }
 
+    // MARK: - Symlink hardening
+
+    func testHandleRequestRejectsSymlinkedRequestWithoutFollowingIt() throws {
+        let fixture = try makeFixture()
+        defer { cleanup(fixture) }
+
+        var ran = false
+        let watcher = makeWatcher(fixture, runRepair: { _ in
+            ran = true
+            return RepairResult(id: UUID(), success: true, message: "ran")
+        })
+
+        // The target lives outside processing/ and is valid JSON: if the
+        // watcher follows the link it decodes and runs it.
+        let id = UUID()
+        let target = fixture.root.appendingPathComponent("outside.json")
+        let request = RepairRequest(id: id, bsd: "disk9s9")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(request).write(to: target)
+
+        let link = fixture.processing.appendingPathComponent(
+            DiskJockeyRepairFiles.requestFilename(id: id)
+        )
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        watcher.handleRequest(at: link)
+
+        XCTAssertFalse(ran, "a symlinked request must not be followed into its target")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path),
+                      "the symlink target must not be removed as if it were the request")
+
+        let resultURL = fixture.responses.appendingPathComponent(
+            DiskJockeyRepairFiles.resultFilename(id: id)
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: resultURL.path))
+        let result = try readResult(at: resultURL)
+        XCTAssertFalse(result.success)
+    }
+
     // MARK: - Enter/exit hooks
 
     func testEnterAndExitHooksFireOnceAroundHandleRequest() throws {
