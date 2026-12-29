@@ -43,6 +43,9 @@ public enum FsckOperation: String, Codable, Sendable {
     /// convention — "was this volume unmounted cleanly?" — and it is
     /// read-only.
     case quickCheck
+    /// A format writes the whole device, so it holds the same lock as
+    /// check/repair rather than racing a concurrent fsck (diskjockey#697).
+    case format
 
     /// Human-readable form for log lines and UI banners.
     public var displayName: String {
@@ -50,6 +53,7 @@ public enum FsckOperation: String, Codable, Sendable {
         case .verify: return "verify"
         case .repair: return "repair"
         case .quickCheck: return "quick check"
+        case .format: return "format"
         }
     }
 
@@ -79,9 +83,30 @@ public enum FsckOperation: String, Codable, Sendable {
     /// mount (diskjockey#166). They wait on the backend's lock instead.
     public var quiescesVolume: Bool {
         switch self {
-        case .verify, .repair: return true
+        case .verify, .repair, .format: return true
         case .quickCheck: return false
         }
+    }
+}
+
+/// Clamps a filesystem label to a fixed UTF-8 byte budget without splitting
+/// a scalar. ext4's superblock label field is 16 bytes including its NUL
+/// terminator, so callers pass at most 16 bytes of UTF-8.
+public enum FilesystemFormatLabel {
+    public static let ext4MaxBytes = 16
+
+    public static func clamped(_ label: String, maxBytes: Int = ext4MaxBytes) -> String {
+        guard maxBytes > 0 else { return "" }
+        var result = ""
+        var used = 0
+        for character in label {
+            let piece = String(character)
+            let width = piece.utf8.count
+            if used + width > maxBytes { break }
+            result.append(character)
+            used += width
+        }
+        return result
     }
 }
 

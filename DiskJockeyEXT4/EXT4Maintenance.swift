@@ -242,11 +242,20 @@ extension EXT4FileSystem: FSManageableResourceMaintenanceOperations {
             throw POSIXError(.ENOTSUP)
         }
         let bsdName = resolved.bsdName
+        let opLock = resolved.opLock
         let dlog = TaggedLogger(
             log, fields: ["bsd": bsdName], kind: "ext4.format",
             scope: AppLogScope.fsck
         )
         dlog.info("startFormat \(bsdName): taskOptions=\(options.taskOptions)")
+
+        // A format writes the whole device. Hold the same cooperative lock
+        // as check/repair so a concurrent fsck cannot read a half-written
+        // filesystem (diskjockey#697).
+        if let busy = opLock.tryAcquire(.format) {
+            dlog.warn("startFormat rejected: volume busy with \(busy.displayName)")
+            throw POSIXError(.EBUSY)
+        }
 
         // Parse the `-L <label>` option if present in argv. We accept
         // it positionally because newfs_fskit forwards the user's CLI
@@ -257,10 +266,13 @@ extension EXT4FileSystem: FSManageableResourceMaintenanceOperations {
         if let idx = argv.firstIndex(of: "-L"), idx + 1 < argv.count {
             label = argv[idx + 1]
         }
+        // ext4's superblock label is 16 bytes including the NUL; a longer
+        // label must be clamped on a scalar boundary before it reaches C.
+        let clampedLabel = label.map { FilesystemFormatLabel.clamped($0) }
 
         let progress = Progress(totalUnitCount: 100)
         dlog.event(kind: "format.start", fields: [
-            "label": label ?? "",
+            "label": clampedLabel ?? "",
         ])
 
         // Track in the parent-death watchdog counter — same rationale
@@ -269,7 +281,6 @@ extension EXT4FileSystem: FSManageableResourceMaintenanceOperations {
         // the watchdog to exit the appex once the deadline elapses.
         Self.enterOperation()
         Task.detached {
-            defer { Self.exitOperation() }
             // Build a fresh blockdev cfg pointing at the same
             // BlockDeviceContext the live mount is using. The cfg's
             // read/write/flush callbacks dispatch through the same C
@@ -302,21 +313,26 @@ extension EXT4FileSystem: FSManageableResourceMaintenanceOperations {
             cfg.size_bytes = UInt64(context.resource.blockCount * context.resource.blockSize)
             cfg.block_size = UInt32(context.resource.blockSize)
 
-            // Convert label to a C string. Truncate to 16 bytes (ext4
-            // superblock max). nil-safe — fs_ext4_mkfs accepts NULL.
-            let labelCString = label?.cString(using: .utf8)
+            // Convert the clamped label to a C string. nil-safe —
+            // fs_ext4_mkfs accepts NULL.
+            let labelCString = clampedLabel?.cString(using: .utf8)
             let rc = labelCString?.withUnsafeBufferPointer { cbuf in
                 fs_ext4_mkfs(&cfg, cbuf.baseAddress, nil)
             } ?? fs_ext4_mkfs(&cfg, nil, nil)
 
+            let outcome: (any Error)?
             if rc == 0 {
                 dlog.event(kind: "format.done", fields: [:])
                 progress.completedUnitCount = 100
-                task.didComplete(error: nil)
+                outcome = nil
             } else {
                 let err = fs_ext4_last_error().flatMap { String(cString: $0) } ?? "(no error set)"
                 dlog.event(kind: "format.failed", fields: ["error": err], level: .error)
-                task.didComplete(error: POSIXError(.EIO))
+                outcome = POSIXError(.EIO)
+            }
+            opLock.finish {
+                Self.exitOperation()
+                task.didComplete(error: outcome)
             }
         }
 

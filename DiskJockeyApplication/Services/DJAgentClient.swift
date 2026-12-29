@@ -186,14 +186,11 @@ final class DJAgentClient {
     /// produced binary cannot forge. The team check then narrows that
     /// to our own signing identity.
     ///
-    /// The agent's code-signing IDENTIFIER is deliberately not pinned.
-    /// It is not a committed Xcode target — it is built by
-    /// `scripts/install-agent-dev.sh` from DerivedData — so its
-    /// identifier is not fixed anywhere this code can read, and pinning
-    /// a guess would fail closed: the connection would be invalidated
-    /// with no error at the call site, which is worse than the gap
-    /// being fixed. Tighten this the day the agent becomes a real
-    /// target.
+    /// The agent's code-signing IDENTIFIER is pinned too. It is a real
+    /// Xcode target whose `PRODUCT_BUNDLE_IDENTIFIER` is
+    /// `com.antimatterstudios.diskjockey.agent`, so the peer must be
+    /// both our team and our helper, not any binary signed by the team
+    /// (diskjockey#697).
     ///
     /// The team ID is also spelled in `DiskJockeyAgent/main.swift` as
     /// `kTeamID`. Two copies, because the agent is not an Xcode target
@@ -203,7 +200,7 @@ final class DJAgentClient {
     private static let teamID = "43UMKXZ8P4"
 
     private static var agentRequirement: String {
-        "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
+        "anchor apple generic and identifier \"com.antimatterstudios.diskjockey.agent\" and certificate leaf[subject.OU] = \"\(teamID)\""
     }
 
     private func makeProxy(onError: ((Error) -> Void)? = nil) throws -> DJAgentProtocol {
