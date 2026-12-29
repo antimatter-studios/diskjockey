@@ -16,8 +16,8 @@ name: XFS mutations
 #
 # THE LINUX HALF RUNS IN fs-linux-test-harness's VM, under KVM on an x86_64
 # runner, never on the runner itself: the family's one Linux oracle, with the
-# one xfsprogs and kernel its Debian guest pins, which is also what a
-# developer's Mac boots. rust-fs-xfs moved its own oracles off the runner for
+# one xfsprogs and kernel its Debian 13 guest pins, which is also the
+# guest the Linux proof uses (#612). rust-fs-xfs moved its own oracles off the runner for
 # the same reason (two halves of one suite graded by two different xfsprogs).
 # A step makes the runner's own xfsprogs unusable, so a green run is evidence
 # of it. The harness is a sibling checkout at the tag SIBLING_PINS.txt names.
