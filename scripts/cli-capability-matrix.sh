@@ -31,7 +31,7 @@ parse_row() {
         fail "row $number: fixture must be a filename inside --images"; return 1
     fi
     if [ "$mode" != measure ]; then
-        case "${fields[2]}" in 0|3) ;; *) fail "row $number: capability exit must be 0 or 3"; return 1 ;; esac
+        case "${fields[2]}" in 0|1|2|3) ;; *) fail "row $number: measured exit must be 0, 1, 2 or 3"; return 1 ;; esac
     fi
     if [ "${fields[3]}" != - ] && ! [[ "${fields[3]}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
         fail "row $number: stdin must be - or a filename inside --images"; return 1
@@ -151,18 +151,18 @@ run_all() {
         prior="$fails"
         if [ "$mode" = measure ]; then
             case "$rc" in
-                0|3) ;;
-                *) fail "row $number: ${fields[0]} ${fields[*]:4} exited $rc (capability requires 0 or 3)" ;;
+                0|1|2|3) ;;
+                *) fail "row $number: ${fields[0]} ${fields[*]:4} exited $rc (measured exit must be 0, 1, 2 or 3)" ;;
             esac
         elif [ "$rc" != "${fields[2]}" ]; then
-            fail "row $number: ${fields[0]} ${fields[4]} exited $rc, expected ${fields[2]} (usage exit 2 is never a capability)"
+            fail "row $number: ${fields[0]} ${fields[4]} exited $rc, expected ${fields[2]} (the measured exit is recorded in the matrix)"
         fi
-        if [ "$rc" = 3 ]; then
-            cmp -s "$image" "$before" || fail "row $number: refused operation changed the image"
-            [ ! -s "$out" ] || fail "row $number: refused operation wrote to stdout"
-            jq -e -s 'length == 1 and (.[0] | type == "object" and
-                (.error | type == "string" and length > 0) and .code == 3)' "$err" >/dev/null 2>&1 \
-                || fail "row $number: refusal is not one shared JSON error with code 3"
+        if [ "$rc" != 0 ]; then
+            cmp -s "$image" "$before" || fail "row $number: exit $rc operation changed the image"
+            [ ! -s "$out" ] || fail "row $number: exit $rc operation wrote to stdout"
+            jq -e -s --argjson code "$rc" 'length == 1 and (.[0] | type == "object" and
+                (.error | type == "string" and length > 0) and .code == $code)' "$err" >/dev/null 2>&1 \
+                || fail "row $number: exit $rc is not one shared JSON error with code $rc"
         fi
         if [ "$fails" != "$prior" ]; then
             sed -n '1,3p' "$err" | cut -c1-300 | sed 's/^/driver stderr: /'

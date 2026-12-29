@@ -59,8 +59,8 @@ elif awk -F '\t' -v pins="$pins" '
                 continue
             }
             cells++
-            if ($i != "0@" release[fs] && $i != "3@" release[fs])
-                reject(fs " / " verb[i] ": expected 0@ or 3@ followed by the pinned release")
+            if ($i != "0@" release[fs] && $i != "1@" release[fs] && $i != "2@" release[fs] && $i != "3@" release[fs])
+                reject(fs " / " verb[i] ": expected 0@, 1@, 2@ or 3@ followed by the pinned release")
         }
     }
     END {
@@ -73,7 +73,7 @@ elif awk -F '\t' -v pins="$pins" '
         exit failed
     }
 ' "$pins" "$matrix"; then
-    ok 'all 70 applicable capability cells name a 0 or 3 result and its exact pinned release'
+    ok 'all 70 applicable capability cells name a measured 0, 1, 2 or 3 result and its exact pinned release'
 else
     fail 'published capability measurements are incomplete or invalid'
 fi

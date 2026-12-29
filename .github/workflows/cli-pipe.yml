@@ -32,7 +32,6 @@ on:
     paths:
       - scripts/cli-pipe.sh
       - scripts/cli-capability-matrix.sh
-      - scripts/install-cli-capabilities.sh
       - scripts/cli-capability-rows.awk
       - scripts/install-cli-capabilities.sh
       - scripts/*-capability-fixture.sh
@@ -176,6 +175,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs-cli-pipe-debian-13-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/logs/
+          retention-days: 7
+          if-no-files-found: warn
+
   # One Linux x86_64 job covers all seven drivers. The independent oracles
   # and bcachefs kernel guest are available here. The other jobs retain the
   # macOS and Linux pipe checks regardless of the matrix outcome.

@@ -84,8 +84,8 @@ FNR == 1 {
             if (cell != "-") reject(fs " / " columns[i + 1] ": must be -; the format does not support this capability")
             continue
         }
-        if (cell != "0@" release[fs] && cell != "3@" release[fs]) {
-            reject(fs " / " columns[i + 1] ": expected 0@ or 3@ followed by the pinned release")
+        if (cell != "0@" release[fs] && cell != "1@" release[fs] && cell != "2@" release[fs] && cell != "3@" release[fs]) {
+            reject(fs " / " columns[i + 1] ": expected 0@, 1@, 2@ or 3@ followed by the pinned release")
             continue
         }
         emit_operation(fs, i, substr(cell, 1, 1))

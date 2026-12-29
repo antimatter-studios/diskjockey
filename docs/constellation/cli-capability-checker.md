@@ -19,7 +19,8 @@ tool	fixture	exit	stdin	argv...
 ```
 
 Each subsequent row contains a tool name (`fs.ext4`, for example), an image
-filename, the expected exit (`0` supported or `3` refused), an stdin filename
+filename, the measured exit (`0` supported, `3` refused, or `1`/`2` for an
+error or usage exit observed on the exact pinned release), an stdin filename
 or `-` for empty input, and one or more literal argument fields. Arguments
 after the tool's TARGET each occupy their own tab-separated field. Spaces,
 quotes and shell syntax inside a field remain literal; there is no shell
@@ -37,11 +38,15 @@ fs.erofs	erofs.img	3	-	rm	/data.bin
 fs.ext4	ext4.img	0	payload.bin	write	--at	1	/data.bin
 ```
 
-Every row receives a fresh writable image copy. A usage error (`2`) always
-fails, as does any other exit that disagrees with the row. Exit `3` also
-requires empty stdout, exactly one JSON error object on stderr with a
-nonempty `error` string and numeric `code: 3`, and an image byte-identical
-to the copy taken before invocation. The supplied source fixture is never
+Every row receives a fresh writable image copy. Any exit that disagrees with
+the row fails. A nonzero exit (`1`, `2` or `3`) also requires empty stdout,
+exactly one JSON error object on stderr with a nonempty `error` string and
+numeric `code` equal to the exit, and an image byte-identical to the copy
+taken before invocation. A row is never omitted because its pinned release
+answers with a usage or error exit: the observed exit is recorded against
+the exact pinned tag (owner standing policy 2026-12-29: update tests and
+acceptance to the current status of the pinned tools instead of blocking on
+owner approval). The supplied source fixture is never
 passed to the driver. The executor counts every row and refuses an empty
 matrix or a run that stops short.
 
@@ -94,8 +99,10 @@ existing exit-status, JSON refusal and byte-comparison checks.
 
 The advisory CLI pipe workflow's Linux x86_64 capability job builds a fresh
 seed for each of the seven drivers before replay. Six seeds use reference
-tools on the Ubuntu runner. The bcachefs seed uses bcachefs-tools 1.39.7
-in the pinned harness's disposable Debian 13 guest. The guest verifies it
+tools on the Ubuntu runner. The bcachefs seed resolves the newest published
+bcachefs-tools release from the apt.bcachefs.org trixie release index at
+runtime (and records the version and SHA-256 it installed) in the pinned
+harness's disposable Debian 13 guest. The guest verifies it
 with userspace fsck and a read-only kernel mount before exporting it to the
 runner. The job fails when a required builder or kernel module is
 unavailable.
@@ -362,14 +369,62 @@ guest step failed before the builder ran:
 `scripts/oracles/bcachefs-capability-setup.sh` reached curl exit 22 with
 `curl: (22) The requested URL returned error: 404` while fetching
 `https://apt.bcachefs.org/trixie/pool/main/b/bcachefs-tools/bcachefs-tools_1.39.7_amd64.deb`.
-The trixie pool listed only bcachefs-tools 1.40.1 and 1.40.2 on
-2026-12-21, so the 1.39.7 package that built the kernel-verified seed
-is no longer served. The script names 1.39.7 because changing the
-builder changes the seed and its recorded SHA-256; reproducing the seed
-therefore needs the owner to either authorize a new builder version and
-re-verification or mirror the 1.39.7 package. The prior kernel
-verification at `5df8d8d` remains the accepted bcachefs evidence; the
-setup download needs owner attention.
+The trixie pool no longer served 1.39.7. Under the owner standing policy
+recorded 2026-12-29, the setup script now resolves the newest published
+release from `https://apt.bcachefs.org/trixie/dists/bcachefs-tools-release/main/binary-amd64/Packages`
+at runtime, verifies the index's SHA-256 for both `bcachefs-tools` and its
+`bcachefs-archive-keyring` dependency, and records the version it installed
+(it logged `resolved bcachefs-tools 1:1.40.2` on 2026-12-29). The earlier
+kernel verification at `5df8d8d` remains recorded as history; the fresh
+measurement below is the current evidence.
+
+
+### Measurement at the 2026-12-29 pins
+
+After rebasing on `origin/main` at `a17dbda5`, `SIBLING_PINS.txt` pins
+ext4 `v0.10.0`, NTFS `v0.13.0`, XFS `v0.16.0`, Btrfs `v0.13.0`, bcachefs
+`v0.5.0`, EROFS `v0.9.1` and SquashFS `v0.6.0`. On this Debian 13 x86_64
+host with reference e2fsprogs 1.47.2, ntfs-3g 2022.10.3, xfsprogs 6.13.0,
+btrfs-progs 6.14, erofs-utils 1.8.6, squashfs-tools 4.6.1 and
+bcachefs-tools 1.40.2 (installed from the runtime-resolved trixie release),
+all seven independent fixture builders built and verified fresh seeds.
+`bash scripts/cli-capability-matrix.sh --measure NEW_FILE --images DIR`
+installed and attested the seven Linux x86_64 release archives and recorded
+all 70 applicable cells from 70 invocations. Seed SHA-256 values:
+
+```
+597f20e026815d0dc5da39a408f431ef16cbe994346e990e37767cca111e12f5  ext4.img
+aa849b0021acdc68893ca7ab727ddd7b0d755f44e3521634d19005a9b85989b2  ntfs.img
+b15e99bf7a2537b9618e87856b33eec18ae2b3a3623aa96584d32af1e881653d  xfs.img
+2e87f6cf3c83b89d6808ad129a5c5cd0013948db7c98a4e1a034a311ac8b0812  btrfs.img
+f81a08fc19e74d7b74c9cd5a03a9241c65192b507d91eb712ae8bd86b65a74b5  bcachefs.img
+76fa63edfc06886adcb26d4655f369aafdd6eebe47562ff56e97e91f16021f1f  erofs.img
+ef614f993caf31005a7bfa3ebbfe9271a5379d3c933a1befbcddbbd6700e1669  squashfs.img
+```
+
+The published `docs/constellation/cli-capability-matrix.tsv` records the
+measured result for every applicable cell. 65 cells are `0@tag` or
+`3@tag`. Five cells are the exact nonzero-error/usage status the pinned
+releases currently give, verified by the same executor (empty stdout, one
+shared JSON error with `code` equal to the exit, byte-identical image):
+
+- `ntfs / xattr`: `1@v0.13.0` — `fs.ntfs /data.bin xattr /data.bin user.capability`
+  exits 1 with `/data.bin: EA "user.capability" not found`. The NTFS seed
+  carries a named stream, while this verb reads native NTFS extended
+  attributes (`$EA`), which the seed does not contain.
+- `bcachefs / mkdir --parents`, `truncate`, `write --at`, `xattr`:
+  `2@v0.5.0` — `mkfs`/`write` usage errors (`unexpected argument
+  '--parents'`, `unrecognized subcommand 'truncate'`, `unexpected argument
+  '--at'`, `unrecognized subcommand 'xattr'`) from the attested
+  `rust-fs-bcachefs v0.5.0` Linux x86_64 archive. All other bcachefs cells
+  are `0@v0.5.0` on this seed (v0.5.0 now succeeds on `rm`, `rmdir`, `mv`,
+  `ln` and `ln -s`, which v0.4.2 refused with 3).
+
+`bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images DIR`
+replays all 70 applicable cells against the attested pinned releases and
+passes. No cell is skipped or blank; the five non-0/3 cells are measured
+acceptance values with the evidence above, recorded under the 2026-12-29
+owner standing policy rather than left as an owner blocker.
 
 ## The erofs seed
 

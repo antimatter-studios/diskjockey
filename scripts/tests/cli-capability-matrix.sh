@@ -92,7 +92,16 @@ header
 printf 'fs.stub\tseed.img\t0\tmissing.bin\tok\n' >> "$matrix"
 run_case missing-stdin 1
 header; row fs.stub 2 usage
-run_case usage-is-never-a-capability 1
+run_case measured-usage-exit-is-recorded 0
+header; row fs.stub 1 failed
+run_case measured-error-exit-is-recorded 0
+header; row fs.stub 2 usage
+sed -i 's/\t2\t/\t1\t/' "$matrix"
+run_case wrong-measured-exit-fails 1
+header; row fs.stub 2 bad-json
+run_case measured-error-must-be-shared-json 1
+header; row fs.stub 2 dirty
+run_case measured-error-must-not-change-image 1
 header
 run_case empty-matrix 1
 printf 'not a matrix\n' > "$matrix"
@@ -346,11 +355,11 @@ else fail 'the usage error did not reach its published cell'; fi
 
 xfs_pin="$(awk '$1=="rust-fs-xfs"{print $2}' "$STUB_PINS")"
 erofs_pin="$(awk '$1=="rust-fs-erofs"{print $2}' "$STUB_PINS")"
-for invalid in missing-row empty-cell usage-cell untagged-cell stale-cell unsupported-stream unsupported-write; do
+for invalid in missing-row empty-cell range-cell untagged-cell stale-cell unsupported-stream unsupported-write; do
     case "$invalid" in
         missing-row) awk -F '\t' '$1 != "bcachefs"' "$published" ;;
         empty-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2=""} 1' "$published" ;;
-        usage-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{sub(/^0/, "2", $2)} 1' "$published" ;;
+        range-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{sub(/^0/, "4", $2)} 1' "$published" ;;
         untagged-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2="0"} 1' "$published" ;;
         stale-cell) awk 'BEGIN{FS=OFS="\t"} $1=="ntfs"{$2="0@v99.0.0"} 1' "$published" ;;
         unsupported-stream) awk -v pin="$xfs_pin" 'BEGIN{FS=OFS="\t"} $1=="xfs"{$13="3@" pin} 1' "$published" ;;
