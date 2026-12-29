@@ -13,13 +13,14 @@
 //
 // Lifecycle:
 //   1. `start()` binds a random port via `NWListener` (port=0 →
-//      OS picks). On the first inbound TCP connection, we accept it,
-//      parse the HTTP request line for the redirect path, and pull
-//      the `code` and `state` query params off it.
+//      OS picks). Inbound connections are parsed for the redirect path
+//      and the `code` and `state` query params. Probe connections and
+//      callbacks whose state does not match the expected state are
+//      answered and discarded without ending the flow.
 //   2. Reply with a tiny HTML page so the user sees confirmation in
 //      their browser instead of "the page can't be loaded".
 //   3. Tear the listener down and resolve the awaiting continuation
-//      with the captured params (or an error).
+//      with the matched callback params (or an error).
 //
 // Designed for one round-trip then gone — there's nothing to
 // reconnect to once the auth code is in hand.
@@ -77,10 +78,11 @@ actor OAuthLoopbackListener {
     /// either path.
     private var continuation: CheckedContinuation<OAuthCallback, Error>?
     private var listener: NWListener?
-    private var connection: NWConnection?
+    private var connections: [NWConnection] = []
     private nonisolated let queue = DispatchQueue(label: "com.antimatterstudios.diskjockey.oauth.loopback")
     private var timeoutWork: DispatchWorkItem?
     private nonisolated let timeout: TimeInterval
+    private let expectedState: String?
 
     /// Bind-phase already-resumed gate. Was a captured `var` in the
     /// original `bind()` — moving it onto the actor makes the
@@ -88,7 +90,8 @@ actor OAuthLoopbackListener {
     /// isolation (no captured-var concurrency warning).
     private var bindResumed = false
 
-    init(timeout: TimeInterval = 300) {
+    init(expectedState: String? = nil, timeout: TimeInterval = 300) {
+        self.expectedState = expectedState
         self.timeout = timeout
     }
 
@@ -191,13 +194,14 @@ actor OAuthLoopbackListener {
     // MARK: - Connection handling
 
     private func handle(_ conn: NWConnection) {
-        // Reject any extra connection beyond the first; we only ever
-        // need one round-trip.
-        if connection != nil {
+        // The listener stays open across probe connections and wrong-state
+        // callbacks. Bound the in-flight sockets; the timeout closes
+        // anything still open when the flow ends.
+        guard listener != nil, connections.count < 32 else {
             conn.cancel()
             return
         }
-        connection = conn
+        connections.append(conn)
         conn.start(queue: queue)
         receive(on: conn, accumulator: Data())
     }
@@ -209,8 +213,8 @@ actor OAuthLoopbackListener {
             // run under the actor.
             Task { [weak self] in
                 guard let self = self else { return }
-                if let error = error {
-                    await self.finish(.failure(OAuthLoopbackError.bindFailed(underlying: error)))
+                if error != nil {
+                    await self.drop(conn)
                     return
                 }
                 var buffer = accumulator
@@ -227,12 +231,11 @@ actor OAuthLoopbackListener {
                 // Defensive cap: even a long URL shouldn't push us past
                 // a few KB. Bail if a misbehaving client streams forever.
                 if buffer.count > 32 * 1024 {
-                    Self.respondAndClose(conn: conn, status: 400, body: "request too large")
-                    await self.finish(.failure(OAuthLoopbackError.parseFailed))
+                    await self.respondAndDiscard(conn: conn, status: 400, body: "request too large")
                     return
                 }
                 if isComplete {
-                    await self.finish(.failure(OAuthLoopbackError.parseFailed))
+                    await self.drop(conn)
                     return
                 }
                 await self.receive(on: conn, accumulator: buffer)
@@ -243,15 +246,13 @@ actor OAuthLoopbackListener {
     private func parseAndRespond(headData: Data, on conn: NWConnection) {
         guard let head = String(data: headData, encoding: .utf8),
               let firstLine = head.components(separatedBy: "\r\n").first else {
-            Self.respondAndClose(conn: conn, status: 400, body: "bad request")
-            finish(.failure(OAuthLoopbackError.parseFailed))
+            respondAndDiscard(conn: conn, status: 400, body: "bad request")
             return
         }
         // "GET /?code=...&state=... HTTP/1.1"
         let parts = firstLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
         guard parts.count >= 2 else {
-            Self.respondAndClose(conn: conn, status: 400, body: "bad request")
-            finish(.failure(OAuthLoopbackError.parseFailed))
+            respondAndDiscard(conn: conn, status: 400, body: "bad request")
             return
         }
         let target = String(parts[1])
@@ -263,11 +264,26 @@ actor OAuthLoopbackListener {
         }
         let params = Self.parseQuery(queryString)
 
+        // A probe (browser preconnect, favicon, plain GET /) carries no
+        // state: answer it and keep waiting for the real redirect.
+        guard let state = params["state"], !state.isEmpty else {
+            respondAndDiscard(conn: conn, status: 400, body: "waiting for OAuth callback")
+            return
+        }
+
+        // Callbacks carrying another flow's state are ignored rather than
+        // allowed to abort this sign-in.
+        guard callbackStateMatches(params) else {
+            respondAndDiscard(conn: conn, status: 400, body: "state mismatch")
+            return
+        }
+
         // Provider-side error — `?error=access_denied&error_description=...`.
         if let err = params["error"] {
             Self.respondAndClose(conn: conn, status: 200,
                                  body: Self.htmlPage(title: "Authorization failed",
                                                      message: "You can close this tab and return to DiskJockey."))
+            forget(conn)
             finish(.failure(OAuthLoopbackError.providerError(
                 code: err,
                 description: params["error_description"]
@@ -275,11 +291,11 @@ actor OAuthLoopbackListener {
             return
         }
 
-        guard let code = params["code"], !code.isEmpty,
-              let state = params["state"], !state.isEmpty else {
+        guard let code = params["code"], !code.isEmpty else {
             Self.respondAndClose(conn: conn, status: 400,
                                  body: Self.htmlPage(title: "OAuth callback was missing parameters",
                                                      message: "DiskJockey didn't receive an authorization code."))
+            forget(conn)
             finish(.failure(OAuthLoopbackError.missingCode))
             return
         }
@@ -287,7 +303,27 @@ actor OAuthLoopbackListener {
         Self.respondAndClose(conn: conn, status: 200,
                              body: Self.htmlPage(title: "Signed in to DiskJockey",
                                                  message: "You can close this tab and return to the app."))
+        forget(conn)
         finish(.success(OAuthCallback(code: code, state: state)))
+    }
+
+    private func callbackStateMatches(_ params: [String: String]) -> Bool {
+        guard let expectedState else { return true }
+        return params["state"] == expectedState
+    }
+
+    private func drop(_ conn: NWConnection) {
+        forget(conn)
+        conn.cancel()
+    }
+
+    private func forget(_ conn: NWConnection) {
+        connections.removeAll { $0 === conn }
+    }
+
+    private func respondAndDiscard(conn: NWConnection, status: Int, body: String) {
+        forget(conn)
+        Self.respondAndClose(conn: conn, status: status, body: body)
     }
 
     // MARK: - Stateless helpers (static so they don't need actor isolation)
@@ -352,8 +388,9 @@ actor OAuthLoopbackListener {
         continuation = nil
         listener?.cancel()
         listener = nil
-        connection?.cancel()
-        connection = nil
+        let open = connections
+        connections.removeAll()
+        for conn in open { conn.cancel() }
         guard let cont = cont else { return }
         switch result {
         case .success(let cb): cont.resume(returning: cb)
