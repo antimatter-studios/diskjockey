@@ -416,9 +416,14 @@ shared JSON error with `code` equal to the exit, byte-identical image):
   `2@v0.5.0` — `mkfs`/`write` usage errors (`unexpected argument
   '--parents'`, `unrecognized subcommand 'truncate'`, `unexpected argument
   '--at'`, `unrecognized subcommand 'xattr'`) from the attested
-  `rust-fs-bcachefs v0.5.0` Linux x86_64 archive. All other bcachefs cells
-  are `0@v0.5.0` on this seed (v0.5.0 now succeeds on `rm`, `rmdir`, `mv`,
-  `ln` and `ln -s`, which v0.4.2 refused with 3).
+  `rust-fs-bcachefs v0.5.0` Linux x86_64 archive.
+- `bcachefs / rm`, `rmdir`, `mv`, `ln`, `ln -s`: `3@v0.5.0` on the
+  workflow's kernel-verified seed. The CI run 52575734994 at head `af31d359`
+  measured them as validated exit-3 refusals with `not implemented:
+  directory 4096: legacy SipHash (siphash_old) is unsupported`; the same
+  v0.5.0 succeeds (exit 0) on a FUSE-built seed, so the published table
+  follows the kernel seed the workflow replays. This is the same
+  formatter-kernel hash sensitivity tracked in rust-fs-bcachefs#867.
 
 `bash scripts/cli-capability-matrix.sh --published docs/constellation/cli-capability-matrix.tsv --images DIR`
 replays all 70 applicable cells against the attested pinned releases and
