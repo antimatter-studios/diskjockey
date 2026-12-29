@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import OSLog
 import DiskArbitration
+import IOKit
 import DiskJockeyLibrary
 
 /// JSON shape emitted by the staged `blk.probe` CLI binary. Mirrors the
@@ -213,6 +214,10 @@ final class FSKitMountService {
         // hdiutil attaches raw, VHD and VMDK images and mounts read-write;
         // qcow2 and VHDX attach through the agent's owned DriverKit media
         // and mount read-only (diskjockey#479).
+        let partitionSpans = c.supported.map {
+            PartitionSpan(index: $0.part.index, start: $0.part.start, length: $0.part.length)
+        }
+        let requestedIndices = c.supported.map(\.part.index)
         let steps: ImageMountSteps<ImageAttachment, MountedVolume>
         var ejectAttachment: ImageEjectAttachment?
         if hdiutilCompatible {
@@ -226,12 +231,28 @@ final class FSKitMountService {
                     return .hdiutil(hdiResult)
                 },
                 waitForPartitions: { attachment, _ in
-                    guard case .hdiutil(let hdiResult) = attachment else { return [:] }
-                    var sliceByIndex: [Int: String] = [:]
-                    for slice in hdiResult.slices {
-                        if let n = Self.sliceNumber(of: slice) { sliceByIndex[n - 1] = slice }
+                    guard case .hdiutil(let hdiResult) = attachment else {
+                        throw FSKitError.processFailed(exitCode: -1,
+                            stderr: "hdiutil attachment missing for partition mapping")
                     }
-                    return sliceByIndex
+                    var spans: [SliceSpan] = []
+                    for slice in hdiResult.slices {
+                        guard let bsd = Self.bsdName(of: slice),
+                              let range = Self.mediaRange(ofBSDName: bsd) else {
+                            throw FSKitError.processFailed(exitCode: -1,
+                                stderr: "could not read byte range of \(slice)")
+                        }
+                        spans.append(SliceSpan(device: slice, start: range.offset, length: range.size))
+                    }
+                    guard let mapped = PartitionSliceMap.match(
+                        partitionIndices: requestedIndices,
+                        partitions: partitionSpans,
+                        slices: spans
+                    ) else {
+                        throw FSKitError.processFailed(exitCode: -1,
+                            stderr: "hdiutil slices did not match the probed partition ranges one-to-one")
+                    }
+                    return mapped
                 },
                 mount: { try await self.mountLogged($0, readOnly: $1, session: session) },
                 detach: { attachment in
@@ -267,7 +288,7 @@ final class FSKitMountService {
                 })
         }
         let mounted = try await ImageMountSequence.run(route: route,
-                                                       partitions: c.supported.map(\.part.index),
+                                                       partitions: requestedIndices,
                                                        steps: steps)
         if let ejectAttachment, !mounted.isEmpty {
             imageEject.register(attachment: ejectAttachment, devices: mounted.map(\.device),
@@ -395,15 +416,30 @@ final class FSKitMountService {
         try await DJAgentClient.shared.detachDevice(device)
     }
 
-    /// Extract the trailing slice number from a /dev/diskNsM path, or
-    /// nil if the path doesn't match. Used to map hdiutil's slice list
-    /// back to blk.probe's partition indices (s1 -> index 0, s2 -> 1, …).
-    static func sliceNumber(of devEntry: String) -> Int? {
-        guard let range = devEntry.range(of: #"s(\d+)$"#, options: .regularExpression) else {
-            return nil
+    /// The BSD name for a /dev/diskN[sM] device path, or nil if malformed.
+    static func bsdName(of device: String) -> String? {
+        let name = device.hasPrefix("/dev/") ? String(device.dropFirst(5)) : device
+        guard !name.isEmpty, !name.contains("/") else { return nil }
+        return name
+    }
+
+    /// Byte offset and length of an attached slice, read from IOKit's
+    /// IOMedia node (`Base` and `Size`). Used to match hdiutil slices to
+    /// probed partitions by byte range, never by slice number.
+    static func mediaRange(ofBSDName bsd: String) -> (offset: UInt64, size: UInt64)? {
+        let service: io_service_t = bsd.withCString { name in
+            guard let matching = IOBSDNameMatching(kIOMainPortDefault, 0, name) else { return 0 }
+            return IOServiceGetMatchingService(kIOMainPortDefault, matching)
         }
-        let digits = devEntry[range].dropFirst()
-        return Int(digits)
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let baseRef = IORegistryEntryCreateCFProperty(
+                  service, "Base" as CFString, kCFAllocatorDefault, 0),
+              let sizeRef = IORegistryEntryCreateCFProperty(
+                  service, "Size" as CFString, kCFAllocatorDefault, 0),
+              let base = baseRef.takeRetainedValue() as? NSNumber,
+              let size = sizeRef.takeRetainedValue() as? NSNumber else { return nil }
+        return (base.uint64Value, size.uint64Value)
     }
 
     // MARK: - Disk Arbitration helpers

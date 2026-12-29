@@ -18,6 +18,7 @@ public enum SymlinkError: Error, LocalizedError {
     case accessDenied(underlying: Error)
     case ioFailed(String)
     case pathCollision(String)
+    case invalidName(String)
 
     public var errorDescription: String? {
         switch self {
@@ -27,6 +28,8 @@ public enum SymlinkError: Error, LocalizedError {
             return "Symlink I/O failed: \(msg)"
         case .pathCollision(let msg):
             return msg
+        case .invalidName(let name):
+            return "Invalid symlink name \"\(name)\": must be one path component."
         }
     }
 }
@@ -59,6 +62,7 @@ public final class SymlinkManager {
     /// LEFT ALONE to avoid clobbering user data — we throw instead.
     @discardableResult
     public func createSymlink(name: String, target: URL) throws -> URL {
+        guard Self.isValidName(name) else { throw SymlinkError.invalidName(name) }
         return try access.withAccess { root in
             let fm = FileManager.default
             if !fm.fileExists(atPath: root.path) {
@@ -66,16 +70,16 @@ public final class SymlinkManager {
             }
             let linkURL = root.appendingPathComponent(name)
 
-            if fm.fileExists(atPath: linkURL.path) || symlinkExists(at: linkURL) {
-                let attrs = try? fm.attributesOfItem(atPath: linkURL.path)
-                let type = attrs?[.type] as? FileAttributeType
-                if type == .typeSymbolicLink || symlinkExists(at: linkURL) {
-                    try? fm.removeItem(at: linkURL)
-                } else {
+            if Self.symlinkExists(at: linkURL) {
+                guard try Self.unlinkIfSymlink(at: linkURL) else {
                     throw SymlinkError.pathCollision(
                         "Path \(linkURL.path) already exists and is not a symlink."
                     )
                 }
+            } else if fm.fileExists(atPath: linkURL.path) {
+                throw SymlinkError.pathCollision(
+                    "Path \(linkURL.path) already exists and is not a symlink."
+                )
             }
             do {
                 try fm.createSymbolicLink(at: linkURL, withDestinationURL: target)
@@ -88,49 +92,24 @@ public final class SymlinkManager {
 
     /// Remove `$HOME/diskjockey/<name>` if present. No-op if missing.
     public func removeSymlink(name: String) throws {
+        guard Self.isValidName(name) else { throw SymlinkError.invalidName(name) }
         try access.withAccess { root in
             let linkURL = root.appendingPathComponent(name)
-            if symlinkExists(at: linkURL) {
-                do {
-                    try FileManager.default.removeItem(at: linkURL)
-                } catch {
-                    throw SymlinkError.ioFailed(error.localizedDescription)
-                }
-            }
+            _ = try Self.unlinkIfSymlink(at: linkURL)
         }
     }
 
-    /// Walk `$HOME/diskjockey` and delete any symlinks whose targets
-    /// no longer resolve. Swallows the user-cancelled-panel case —
-    /// on app launch we don't want to force a prompt before the user
-    /// has asked for anything.
+    /// Walk the user-picked folder and delete only DiskJockey-owned
+    /// symlinks (names persisted in the direct-mount registry) whose targets
+    /// no longer resolve. Unrelated links in a user-picked directory are left
+    /// alone. Swallows the user-cancelled-panel case — on app launch we
+    /// don't want to force a prompt before the user has asked for anything.
     public func sweepDangling() {
+        let allowed = Set(DirectMountRegistryStore().load().map(\.symlinkName))
+        guard !allowed.isEmpty else { return }
         do {
             try access.withAccess { root in
-                let fm = FileManager.default
-                guard fm.fileExists(atPath: root.path) else { return }
-                guard let entries = try? fm.contentsOfDirectory(
-                    at: root,
-                    includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles]
-                ) else { return }
-                for entry in entries {
-                    guard symlinkExists(at: entry) else { continue }
-                    guard let dest = try? fm.destinationOfSymbolicLink(atPath: entry.path) else {
-                        try? fm.removeItem(at: entry)
-                        continue
-                    }
-                    let destURL: URL
-                    if (dest as NSString).isAbsolutePath {
-                        destURL = URL(fileURLWithPath: dest)
-                    } else {
-                        destURL = entry.deletingLastPathComponent()
-                            .appendingPathComponent(dest)
-                    }
-                    if !fm.fileExists(atPath: destURL.path) {
-                        try? fm.removeItem(at: entry)
-                    }
-                }
+                Self.sweepDangling(in: root, allowedNames: allowed)
             }
         } catch {
             // User hasn't approved a folder yet (first launch, no
@@ -138,10 +117,74 @@ public final class SymlinkManager {
         }
     }
 
+    /// Remove dangling symlinks in `root` whose name is in `allowedNames`.
+    /// Each removal re-checks that the entry is still a symlink with
+    /// `lstat` immediately before unlinking it, so a directory swapped in
+    /// at that path is never recursively removed.
+    @discardableResult
+    static func sweepDangling(in root: URL, allowedNames: Set<String>) -> Int {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else { return 0 }
+        guard let entries = try? fm.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var removed = 0
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard Self.isValidName(name), allowedNames.contains(name) else { continue }
+            guard Self.symlinkExists(at: entry) else { continue }
+            let dest = try? fm.destinationOfSymbolicLink(atPath: entry.path)
+            var dangling = dest == nil
+            if let dest {
+                let destURL: URL
+                if (dest as NSString).isAbsolutePath {
+                    destURL = URL(fileURLWithPath: dest)
+                } else {
+                    destURL = entry.deletingLastPathComponent()
+                        .appendingPathComponent(dest)
+                }
+                dangling = !fm.fileExists(atPath: destURL.path)
+            }
+            if dangling, (try? Self.unlinkIfSymlink(at: entry)) == true {
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    /// A symlink name is one path component: non-empty, not `.` or `..`,
+    /// no `/`, and no NUL.
+    static func isValidName(_ name: String) -> Bool {
+        guard !name.isEmpty, name != ".", name != ".." else { return false }
+        return !name.contains("/") && !name.contains("\0")
+    }
+
+    /// Unlink `url` only when `lstat` says it is a symbolic link right before
+    /// the call. Returns false when nothing was there or it was not a link.
+    /// `unlink(2)` removes the link itself and fails on a directory rather
+    /// than recursing into it, so a swapped-in directory is safe.
+    @discardableResult
+    static func unlinkIfSymlink(at url: URL) throws -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else {
+            if errno == ENOENT { return false }
+            throw SymlinkError.ioFailed(String(cString: strerror(errno)))
+        }
+        guard (st.st_mode & S_IFMT) == S_IFLNK else { return false }
+        while true {
+            if unlink(url.path) == 0 { return true }
+            if errno == EINTR { continue }
+            if errno == ENOENT { return true }
+            throw SymlinkError.ioFailed(String(cString: strerror(errno)))
+        }
+    }
+
     /// True if `url` is a symbolic link (regardless of whether its
     /// target exists). `FileManager.fileExists(atPath:)` follows
     /// symlinks, which is why we need this helper.
-    private func symlinkExists(at url: URL) -> Bool {
+    private static func symlinkExists(at url: URL) -> Bool {
         var stat = stat()
         return lstat(url.path, &stat) == 0 && (stat.st_mode & S_IFMT) == S_IFLNK
     }

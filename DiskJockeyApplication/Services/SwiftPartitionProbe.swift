@@ -211,7 +211,8 @@ enum SwiftPartitionProbe {
         let entryStartLBA = le64(header, offset: 72)
         let entryCount    = UInt64(le32(header, offset: 80))
         let entrySize     = UInt64(le32(header, offset: 84))
-        guard entrySize >= 128, entryCount > 0, entryCount <= 256 else { return [] }
+        guard entrySize >= 128, entrySize <= maxGPTEntrySize,
+              entryCount > 0, entryCount <= maxGPTEntryCount else { return [] }
 
         // An entry-array LBA too large to express as a byte offset makes the
         // whole table unreadable, not just one entry of it.
@@ -224,7 +225,8 @@ enum SwiftPartitionProbe {
             let (entryOffset, offsetOverflow) = entryTableStart.addingReportingOverflow(indexOffset)
             guard !offsetOverflow else { continue }
 
-            guard let entry = try? readBytes(handle: handle, at: entryOffset, count: Int(entrySize)),
+            guard let entry = try? readBytes(handle: handle, at: entryOffset,
+                                             count: gptEntryReadBytes),
                   entry.count >= 56 else { continue }
 
             // Type GUID (first 16 bytes). All-zeros = unused entry.
@@ -271,6 +273,15 @@ enum SwiftPartitionProbe {
     /// superblock at 64 KiB, the deepest one classify reads. It was 36 KiB,
     /// which no Btrfs filesystem could be named from (diskjockey#351).
     static let sniffWindow: UInt64 = UInt64(FSMagic.btrfsSuperblockOffset + 0x100)
+
+    /// Bounds on the GPT entry array read from an untrusted image header.
+    /// Both fields are on-disk UInt32 values; without an upper bound a crafted
+    /// header can ask one probe to allocate gigabytes on the main actor.
+    static let maxGPTEntryCount: UInt64 = 256
+    static let maxGPTEntrySize: UInt64 = 4096
+    /// Only the first 128 bytes of an entry are ever read (type GUID, LBAs,
+    /// and the 72-byte name).
+    static let gptEntryReadBytes = 128
 
     // Internal for unit testing with pre-built Data buffers.
     static func sniffFS(handle: FileHandle, at offset: UInt64, maxBytes: UInt64) -> String {
