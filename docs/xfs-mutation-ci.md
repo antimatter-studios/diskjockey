@@ -59,6 +59,13 @@ The same Debian 13 guest is the Linux guest proof for
 `scripts/tests/cli-capability-matrix.sh` and `chore test:cli-pipe` on an
 aarch64 Linux host (#612): Debian 12's erofs-utils 1.5 rejects
 `mkfs.erofs -b4096` and its glibc 2.36 cannot execute the linux-arm64 release
-archives, which require GLIBC 2.39. Run it on a Linux host under KVM, or under
-TCG with `FLTH_ACCELERATOR=tcg FLTH_GUEST_ARCH=aarch64`. On a macOS host the
-harness boots its own Debian 12 guest, the only base it supports there.
+archives, which require GLIBC 2.39.
+
+The owner decided on 2026-12-29 (#612) to run that proof on GitHub's hosted
+arm64 runner (`ubuntu-24.04-arm`) instead of a local QEMU/TCG guest. The
+`CLI pipe` workflow's advisory `CLI pipe (Debian 13 arm64)` job runs both
+checks inside a Debian 13 (`debian:trixie`) arm64 container, where Debian 13
+ships the supporting erofs-utils and glibc 2.41. For a local run, boot the
+guest on a Linux host under KVM, or under TCG with
+`FLTH_ACCELERATOR=tcg FLTH_GUEST_ARCH=aarch64`. On a macOS host the harness
+boots its own Debian 12 guest, the only base it supports there.

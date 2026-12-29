@@ -67,6 +67,9 @@
 	advisory = CLI pipe
 	# Its Linux leg, for the same reason (#296).
 	advisory = CLI pipe (Linux)
+	# The Debian 13 aarch64 proof runs on GitHub's arm64 runner in a Debian 13
+	# container (#612), advisory like the other CLI pipe legs.
+	advisory = CLI pipe (Debian 13 arm64)
 	# The XFS FSKit mutation oracle runs only on the pull requests that
 	# change the XFS volume or what builds it, so it cannot be a gate
 	# either (#355): Linux makes the image, the macOS volume changes it,
