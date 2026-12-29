@@ -115,9 +115,19 @@ final class DJAgentClient {
     }
 
     func probeImage(atPath path: String) async throws -> DiskProbeResult {
-        let proxy = try makeProxy()
+        let proof: FileHandle
+        do {
+            proof = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+        } catch {
+            throw FSKitMountService.FSKitError.processFailed(
+                exitCode: -1,
+                stderr: "cannot open \(path) for reading, and the agent probes only an image this app can read: \(error.localizedDescription)")
+        }
+        let proxy: DJAgentProtocol
+        do { proxy = try makeProxy() } catch { try? proof.close(); throw error }
         return try await withCheckedThrowingContinuation { continuation in
-            proxy.probeImage(atPath: path) { json, error in
+            proxy.probeImage(atPath: path, proof: proof) { json, error in
+                try? proof.close()
                 if let errorMsg = error {
                     continuation.resume(throwing: FSKitMountService.FSKitError.processFailed(
                         exitCode: -1, stderr: errorMsg))

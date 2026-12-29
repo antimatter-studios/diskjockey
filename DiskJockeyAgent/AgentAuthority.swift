@@ -106,26 +106,37 @@ enum AgentAuthority {
         return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 
-    /// Whether `path` is an image this agent will attach, given `proof`: a
-    /// file descriptor the caller opened and sent with the request.
+    /// The argument list for `blk.probe`: always preceded by `--`, so even a
+    /// path that begins with a dash is a positional path and never an option.
+    static func blkProbeArguments(for path: String) -> [String] {
+        ["--", path]
+    }
+
+    /// Whether `path` is an image this agent will attach or probe, given
+    /// `proof`: a file descriptor the caller opened and sent with the request.
     ///
-    /// Symlinks are resolved first, then the path must be an existing
-    /// regular file, and `proof` must be open for reading on that same
-    /// file — same device, same inode. Resolving BEFORE checking is the
-    /// order that matters; a symlink checked and then followed is the
-    /// classic race.
+    /// The path must be absolute; symlinks are resolved first, then the
+    /// resolved path must be an existing regular file, and `proof` must be
+    /// open for reading on that same file — same device, same inode.
+    /// Resolving BEFORE checking is the order that matters; a symlink
+    /// checked and then followed is the classic race.
     static func attachableImage(_ path: String, proof: Int32) -> Result<String, String> {
-        let resolved = canonical(path)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: resolved, isDirectory: &isDirectory) else {
-            return .failure("no such file: \(path)")
+        guard path.hasPrefix("/"), !path.utf8.contains(0) else {
+            return .failure("refusing to attach \(path): not an absolute path")
         }
-        guard !isDirectory.boolValue else {
-            return .failure("not a disk image: \(path) is a directory")
+        let resolved = canonical(path)
+        guard resolved.hasPrefix("/") else {
+            return .failure("refusing to attach \(path): not an absolute path")
         }
         var onDisk = stat()
-        guard stat(resolved, &onDisk) == 0 else {
+        guard lstat(resolved, &onDisk) == 0 else {
+            if errno == ENOENT || errno == ENOTDIR {
+                return .failure("no such file: \(path)")
+            }
             return .failure("cannot stat \(path): \(String(cString: strerror(errno)))")
+        }
+        guard (onDisk.st_mode & S_IFMT) == S_IFREG else {
+            return .failure("not a disk image: \(path) is not a regular file")
         }
         var sent = stat()
         let flags = fcntl(proof, F_GETFL)
@@ -140,6 +151,40 @@ enum AgentAuthority {
             return .failure("refusing to attach \(path): the file the caller opened is not that image, so nothing shows the caller may read it")
         }
         return .success(resolved)
+    }
+
+    /// Re-check, immediately before and after acting on `resolved`, that
+    /// `path` still resolves to the same image `proof` was opened on. A
+    /// symlink retargeted or a file replaced after `attachableImage` passed
+    /// changes the path's resolution or its device/inode, and the operation
+    /// is refused rather than handing hdiutil a path the caller never proved
+    /// it could read.
+    static func revalidateAttachableImage(_ path: String, resolved: String,
+                                          proof: Int32) -> Result<Void, String> {
+        guard path.hasPrefix("/"), !path.utf8.contains(0), resolved.hasPrefix("/") else {
+            return .failure("refusing to attach \(path): not an absolute path")
+        }
+        let resolvedNow = canonical(path)
+        guard resolvedNow == resolved else {
+            return .failure("refusing to attach \(path): it now resolves to \(resolvedNow), not the image that was authorized")
+        }
+        var onDisk = stat()
+        guard lstat(resolvedNow, &onDisk) == 0 else {
+            return .failure("refusing to attach \(path): it is no longer there")
+        }
+        guard (onDisk.st_mode & S_IFMT) == S_IFREG else {
+            return .failure("refusing to attach \(path): it is no longer a regular file")
+        }
+        var sent = stat()
+        let flags = fcntl(proof, F_GETFL)
+        guard flags >= 0, fstat(proof, &sent) == 0 else {
+            return .failure("refusing to attach \(path): the proof of read access is no longer open")
+        }
+        guard (sent.st_mode & S_IFMT) == S_IFREG,
+              sent.st_dev == onDisk.st_dev, sent.st_ino == onDisk.st_ino else {
+            return .failure("refusing to attach \(path): the image at that path is no longer the file the caller proved it could read")
+        }
+        return .success(())
     }
 }
 
@@ -191,6 +236,32 @@ struct AttachLedger: Codable, Equatable, Sendable {
             return .failure("refusing to detach \(bsdName): this agent did not attach it")
         }
         return .success(())
+    }
+
+    /// The whole-disk device of an image already attached from `imagePath`,
+    /// only when this ledger records this agent as the attacher for that
+    /// path and the devices hdiutil reports now. Recovery cleanup must never
+    /// force-detach an image this agent did not attach, even when somebody
+    /// else's image happens to have the same path.
+    func authorizeStaleDetach(imagePath: String, attached current: [AttachedImage]) -> Result<String, String> {
+        let path = AgentAuthority.canonical(imagePath)
+        guard let live = current.first(where: { $0.isImage(at: path) && !$0.devices.isEmpty }) else {
+            return .failure("refusing to clear stale attach: no attached image at \(imagePath)")
+        }
+        guard let parent = live.devices.first(where: {
+            $0.range(of: #"^/dev/disk\d+$"#, options: .regularExpression) != nil
+        }), AgentAuthority.isBSDDiskName(parent) else {
+            return .failure("refusing to clear stale attach: the image at \(imagePath) has no whole-disk device")
+        }
+        let recorded = images.contains { record in
+            record.isImage(at: path)
+                && record.devices.contains(parent)
+                && !Set(record.devices).isDisjoint(with: live.devices)
+        }
+        guard recorded else {
+            return .failure("refusing to detach \(parent): this agent did not attach the image at \(imagePath)")
+        }
+        return .success(parent)
     }
 }
 
