@@ -79,6 +79,6 @@ else
 fi
 
 if [ "$fails" -eq 0 ]; then
-    printf '%s: all checks passed\n' "${0##*/%.sh}"
+    printf '%s: all checks passed\n' "$(basename "$0" .sh)"
 fi
 exit $(( fails > 0 ))
