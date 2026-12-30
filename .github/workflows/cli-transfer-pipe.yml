@@ -1,0 +1,104 @@
+name: CLI transfer pipe
+
+# A GENERATED TREE MOVES BETWEEN THE DRIVERS' RELEASED TOOLS (#616, from
+# #379 and #389). scripts/cli-transfer-pipe.sh installs each pinned CLI
+# release, attestation verified, makes an image of each format, imports the
+# tree with --verify, exports it back, and compares every file's SHA-256 with
+# the source; every writable format receives what another one exported. An
+# import into EROFS or SquashFS refuses with 3 before reading its input, and
+# the image is compared with the copy taken before.
+#
+# NOT A PULL-REQUEST GATE. What it tests is other repositories' releases, so
+# a red run here says a sibling released something that no longer fits, which
+# no change in this repository's pull request caused or can fix. It runs on a
+# schedule, on demand, and on the pull requests that change the test itself —
+# and .github-guard declares it advisory, so it is never a required check.
+#
+# TWO LEGS. macos-26 (arm64), and ubuntu-24.04, where mkfs.xfs (xfsprogs),
+# mkfs.btrfs (btrfs-progs) and mkfs.bcachefs (bcachefs-tools) live: neither
+# XFS nor Btrfs has a macOS build. 24.04 is pinned rather than latest because
+# 26.04's archive no longer carries bcachefs-tools, so its mkfs.bcachefs cannot
+# be installed there. A cell a release does not carry yet is named with the work
+# that provides it and fails the run: nothing skips.
+
+on:
+  schedule:
+    - cron: '41 6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/cli-transfer-pipe.sh
+      - scripts/install-cli-capabilities.sh
+      - scripts/quiet-run.sh
+      - docs/constellation/cli-transfer-capabilities.tsv
+      - .github/workflows/cli-transfer-pipe.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || format('{0}-{1}', github.ref_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only. Release downloads and attestation lookups on public repositories
+# need nothing more.
+permissions:
+  contents: read
+
+jobs:
+  cli-transfer-pipe:
+    name: CLI transfer pipe
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The read-only formats' image builders, which are not ours.
+      - name: Install the image tools
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew install erofs-utils squashfs jq
+
+      - name: Move the generated tree between the released tools
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/cli-transfer-pipe.sh
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cli-transfer-pipe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/logs/
+          retention-days: 7
+          if-no-files-found: warn
+
+  cli-transfer-pipe-linux:
+    name: CLI transfer pipe (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The image builders, the macOS leg's and the three that only Linux has.
+      - name: Install the image tools
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q erofs-utils squashfs-tools xfsprogs btrfs-progs bcachefs-tools jq
+
+      - name: Move the generated tree between the released tools
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/cli-transfer-pipe.sh
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cli-transfer-pipe-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/logs/
+          retention-days: 7
+          if-no-files-found: warn
