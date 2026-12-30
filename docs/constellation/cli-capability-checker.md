@@ -431,6 +431,13 @@ passes. No cell is skipped or blank; the five non-0/3 cells are measured
 acceptance values with the evidence above, recorded under the 2026-12-29
 owner standing policy rather than left as an owner blocker.
 
+On 2026-12-30 `rust-fs-ext4` moved to v0.11.0. Its Linux x86_64 release
+archive (sha256 `80121383399254f5ad300b79268da438a97f73abeb3f3e058ba0ef24f7105214`)
+was installed through the attested release installer and all 11 ext4 capability
+operations replayed against a fresh ext4 seed built and verified by e2fsprogs;
+every cell exited 0, so the ext4 matrix row now names `v0.11.0`. The other
+six rows remain the 2026-12-29 measurements at their unchanged pins.
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`

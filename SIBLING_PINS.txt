@@ -62,7 +62,7 @@ fs-linux-test-harness v0.17.0
 # driver's core until the driver moves. The agent image reader stays on
 # rust-fs-core 0.7.2 while the latest image readers require ^0.7.1 and 0.8.0
 # is published (reported by scripts/pin-latest.sh --check).
-rust-fs-ext4         v0.10.0
+rust-fs-ext4         v0.11.0
 rust-fs-ntfs         v0.13.0
 rust-fs-xfs          v0.16.0
 rust-fs-btrfs        v0.13.0

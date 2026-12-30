@@ -210,9 +210,9 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-ext4"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a961c598444a1e2251ca8efdc246773ce1ac2d29417fb96d9d237885151e3b6"
+checksum = "9b49a856d1ca5e5022cadf79cd9893a768d8b491fe579db3d683c25be64c9be8"
 dependencies = [
  "bitflags",
  "caseless",
