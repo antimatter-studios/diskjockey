@@ -14,7 +14,7 @@ name = "dj_ext4_bundle"
 crate-type = ["staticlib"]
 
 [dependencies]
-rust-fs-ext4 = { version = "0.10.0", features = ["ffi"] }
+rust-fs-ext4 = { version = "0.11.0", features = ["ffi"] }
 rust-img-qcow2 = { version = "0.9.0", features = ["ffi"] }
 rust-img-vhd = { version = "0.9.1", features = ["ffi"] }
 rust-img-vhdx = { version = "0.9.0", features = ["ffi"] }
