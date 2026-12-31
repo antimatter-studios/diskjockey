@@ -438,6 +438,15 @@ operations replayed against a fresh ext4 seed built and verified by e2fsprogs;
 every cell exited 0, so the ext4 matrix row now names `v0.11.0`. The other
 six rows remain the 2026-12-29 measurements at their unchanged pins.
 
+On 2026-12-31 `rust-fs-ntfs` moved to v0.14.0. Its Linux x86_64 release
+archive (sha256 `18778bd62889f74393a696b6af81e5c842cc59fd1923e7a752050607ce59c9cd`)
+passed `gh attestation verify` and all 12 NTFS capability operations were
+replayed against a fresh NTFS seed built and verified by ntfs-3g 2022.10.3;
+the 11 supported cells exited 0, and `xattr` exited 1 with `/data.bin: EA
+"user.capability" not found` and the image byte-identical, so the NTFS matrix
+row now names `v0.14.0`. The remaining five rows stay at their 2026-12-29
+measurements at unchanged pins.
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`

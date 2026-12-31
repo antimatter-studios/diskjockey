@@ -154,9 +154,9 @@ dependencies = [
 
 [[package]]
 name = "rust-fs-ntfs"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b45008507ea7b25680cb6dc9ec63eddd631400f2f1a99094deae5f99b1354f9"
+checksum = "a7baec0046bc5e1ac2deed46a3d5d8c718bd50650b78ad34ebd75297e71529ab"
 dependencies = [
  "libc",
  "log",
