@@ -63,7 +63,7 @@ fs-linux-test-harness v0.17.0
 # rust-fs-core 0.7.2 while the latest image readers require ^0.7.1 and 0.8.0
 # is published (reported by scripts/pin-latest.sh --check).
 rust-fs-ext4         v0.11.0
-rust-fs-ntfs         v0.13.0
+rust-fs-ntfs         v0.14.0
 rust-fs-xfs          v0.16.0
 rust-fs-btrfs        v0.13.0
 rust-fs-bcachefs     v0.5.0
