@@ -447,6 +447,18 @@ the 11 supported cells exited 0, and `xattr` exited 1 with `/data.bin: EA
 row now names `v0.14.0`. The remaining five rows stay at their 2026-12-29
 measurements at unchanged pins.
 
+On 2027-01-01 `rust-fs-bcachefs` moved to v0.6.0. Its Linux x86_64 release
+archive (sha256 `637e08a84e1478a7f34b095bf109c54556c1bee8287f4853386b3e38ffccb107`)
+passed `gh attestation verify` and the 11 bcachefs capability operations were
+replayed against a fresh seed built with bcachefs-tools 1.40.2 and checked by
+`bcachefs fsck`; `stat` and `tree` exited 0, the four unwired write verbs
+(`mkdir --parents`, `truncate`, `write --at`, `xattr`) still exited 2 as usage
+errors, and the five mutation verbs keep the kernel-verified seed's
+legacy-SipHash refusal cells recorded at v0.5.0 because the release does not
+change that hash handling (on this host's seed they exit 0), so the bcachefs
+matrix row now names `v0.6.0`. The remaining five rows stay at their
+2026-12-29 measurements at unchanged pins.
+
 ## The erofs seed
 
 `bash scripts/erofs-capability-fixture.sh --dest NEW_DIR` builds `erofs.img`
