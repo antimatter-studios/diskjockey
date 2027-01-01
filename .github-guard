@@ -71,6 +71,9 @@
 	# container (#612), advisory like the other CLI pipe legs.
 	advisory = CLI pipe (Debian 13 arm64)
 	advisory = CLI capabilities (Linux)
+	# The transfer check has the same subject and the same reason (#616).
+	advisory = CLI transfer pipe
+	advisory = CLI transfer pipe (Linux)
 	# The XFS FSKit mutation oracle runs only on the pull requests that
 	# change the XFS volume or what builds it, so it cannot be a gate
 	# either (#355): Linux makes the image, the macOS volume changes it,
