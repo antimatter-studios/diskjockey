@@ -58,14 +58,15 @@ fs-linux-test-harness v0.17.0
 # library does not have -- and one behind would hide ones it does.
 # scripts/check-bundle-floors.sh holds each to its bundle's version. The
 # latest squashfs release still requires rust-fs-core ^0.5, while the latest
-# image readers require ^0.7.1; that bundle keeps image readers that share its
-# driver's core until the driver moves. The agent image reader stays on
-# rust-fs-core 0.7.2 while the latest image readers require ^0.7.1 and 0.8.0
-# is published (reported by scripts/pin-latest.sh --check).
+# image readers require ^0.8.1; that bundle keeps image readers that share its
+# driver's core until the driver moves. The bcachefs bundle resolves the latest
+# image readers (0.10.0 / 0.10.0 / 0.10.0 / 0.9.0) on rust-fs-core 0.8.1 with
+# rust-fs-bcachefs 0.6.0; the remaining bundles keep image readers on core
+# 0.7, and the agent image reader stays on rust-fs-core 0.7.2.
 rust-fs-ext4         v0.11.0
 rust-fs-ntfs         v0.14.0
 rust-fs-xfs          v0.16.0
 rust-fs-btrfs        v0.13.0
-rust-fs-bcachefs     v0.5.0
+rust-fs-bcachefs     v0.6.0
 rust-fs-erofs        v0.9.1
 rust-fs-squashfs     v0.6.0

@@ -17,11 +17,11 @@ name = "dj_bcachefs_bundle"
 crate-type = ["staticlib"]
 
 [dependencies]
-rust-fs-bcachefs = { version = "0.5.0", features = ["write"] }
-rust-img-qcow2 = { version = "0.9.0", features = ["ffi"] }
-rust-img-vhd = { version = "0.9.1", features = ["ffi"] }
-rust-img-vhdx = { version = "0.9.0", features = ["ffi"] }
-rust-img-vmdk = { version = "0.8.0", features = ["ffi"] }
+rust-fs-bcachefs = { version = "0.6.0", features = ["write", "ffi"] }
+rust-img-qcow2 = { version = "0.10.0", features = ["ffi"] }
+rust-img-vhd = { version = "0.10.0", features = ["ffi"] }
+rust-img-vhdx = { version = "0.10.0", features = ["ffi"] }
+rust-img-vmdk = { version = "0.9.0", features = ["ffi"] }
 
 [profile.release]
 lto = true

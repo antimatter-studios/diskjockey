@@ -1,8 +1,8 @@
 //
 // DiskJockeyBCACHEFS-Bridging-Header.h
 // Bridging header exposing the fs_bcachefs C ABI to Swift.
-// The published rust-fs-bcachefs crate, built with its `write` feature, is
-// linked into lib/bundle_bcachefs/libdj_bcachefs_bundle.a.
+// The published rust-fs-bcachefs crate, built with its `write` and `ffi`
+// features, is linked into lib/bundle_bcachefs/libdj_bcachefs_bundle.a.
 // Upstream: github.com/antimatter-studios/rust-fs-bcachefs
 //
 
